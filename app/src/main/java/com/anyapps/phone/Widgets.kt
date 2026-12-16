@@ -1,0 +1,673 @@
+/*
+ * File: Widgets.kt
+ * WHAT: The reusable building blocks of the screens: text/shape helpers, round call buttons,
+ *       contact photo circle, the swipe-to-call list rows (contacts and recent), day headings,
+ *       the A-Z side bar, the keypad grid and a small list adapter.
+ * WHY:  The app has no UI library, so these few classes replace what a library would normally give.
+ *       Rows are recycled (reused while scrolling) so very long contact lists and call logs stay smooth.
+ * TAGS: [OWNER] swipe-to-call in any direction, 2-3 line rows with info on the right, photos in lists,
+ *             day headings, A-Z bar, copy name/number by long-press, select several then delete.
+ *       [COMMON] adapter, buttons, keypad grid.
+ */
+package com.anyapps.phone
+// USES (platform APIs, no third-party libraries): BaseAdapter, Bitmap, BitmapFactory, CallLog, Canvas, Color, ColorDrawable, ContactsContract, ContentUris, Context, FrameLayout, GestureDetector, GradientDrawable, Gravity, ImageView, LinearLayout, LruCache, MotionEvent, Paint, Path, RectF, StateListDrawable, TextView, Typeface, View, ViewConfiguration, ViewGroup
+
+import android.content.ContentUris
+import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.graphics.Canvas
+import android.graphics.Color
+import android.graphics.Paint
+import android.graphics.Path
+import android.graphics.RectF
+import android.graphics.Typeface
+import android.graphics.drawable.ColorDrawable
+import android.graphics.drawable.GradientDrawable
+import android.graphics.drawable.StateListDrawable
+import android.provider.CallLog
+import android.provider.ContactsContract
+import android.util.LruCache
+import android.view.Gravity
+import android.view.GestureDetector
+import android.view.MotionEvent
+import android.view.View
+import android.view.ViewConfiguration
+import android.view.ViewGroup
+import android.widget.BaseAdapter
+import android.widget.FrameLayout
+import android.widget.ImageView
+import android.widget.LinearLayout
+import android.widget.TextView
+import kotlin.math.abs
+
+const val MP = ViewGroup.LayoutParams.MATCH_PARENT
+const val WP = ViewGroup.LayoutParams.WRAP_CONTENT
+
+// ---------------------------------------------------------------------------------------------
+// Small helpers
+// ---------------------------------------------------------------------------------------------
+
+fun Context.tv(text: CharSequence, sp: Float, color: Int, bold: Boolean = false): TextView {
+    val t = TextView(this)
+    t.text = text
+    t.textSize = sp
+    t.setTextColor(color)
+    if (bold) t.typeface = Typeface.DEFAULT_BOLD
+    return t
+}
+
+fun circleBg(color: Int): GradientDrawable {
+    val g = GradientDrawable()
+    g.shape = GradientDrawable.OVAL
+    g.setColor(color)
+    return g
+}
+
+fun Context.pillBg(color: Int, radiusDp: Int): GradientDrawable {
+    val g = GradientDrawable()
+    g.cornerRadius = dp(radiusDp).toFloat()
+    g.setColor(color)
+    return g
+}
+
+fun Context.textBtn(text: String, color: Int, onClick: () -> Unit): TextView {
+    val t = tv(text, 15f, color, true)
+    t.setPadding(dp(14), dp(10), dp(14), dp(10))
+    t.setOnClickListener { onClick() }
+    return t
+}
+
+/** Background that shows a soft highlight while pressed (a simple stand-in for a ripple). */
+fun pressBg(): StateListDrawable {
+    val d = StateListDrawable()
+    d.addState(intArrayOf(android.R.attr.state_pressed), ColorDrawable(Pal.chip))
+    d.addState(intArrayOf(), ColorDrawable(Color.TRANSPARENT))
+    return d
+}
+
+// DECISION: the short source name shown next to a contact (owner request): WhatsApp, IMO, Viber, Telegram,
+// Google. Anything else shows the account name as stored. Phone-only contacts show nothing.
+fun sourceShort(account: String, accountName: String): String {
+    val a = account.lowercase()
+    return when {
+        a.contains("whatsapp") -> "WhatsApp"
+        a.contains("imo") -> "IMO"
+        a.contains("viber") -> "Viber"
+        a.contains("telegram") -> "Telegram"
+        a.contains("google") -> "Google"
+        else -> accountName
+    }
+}
+
+// DECISION: the avatar circle shows the first name's initial only (owner request). Works for Bangla letters too.
+fun initialsOf(name: String): String {
+    val parts = name.trim().split(" ").filter { it.isNotEmpty() }
+    val first = parts.firstOrNull()?.firstOrNull { it.isLetterOrDigit() }
+    val second: Char? = null          // [OWNER] first-name initial only
+    if (first == null) return "#"
+    return if (second != null) "$first$second".uppercase() else first.toString().uppercase()
+}
+
+fun colorFor(name: String): Int {
+    val palette = intArrayOf(0xFF5C6BC0.toInt(), 0xFF26A69A.toInt(), 0xFFEF6C00.toInt(), 0xFF8E24AA.toInt(),
+        0xFF00897B.toInt(), 0xFFC2185B.toInt(), 0xFF3949AB.toInt(), 0xFF6D4C41.toInt())
+    return palette[(name.hashCode() and 0x7fffffff) % palette.size]
+}
+
+// ---------------------------------------------------------------------------------------------
+// Round button with a caption (used on the in-call screen)
+// ---------------------------------------------------------------------------------------------
+
+/**
+ * WHAT: a circle with an icon and a small caption under it; can show an "on" state.
+ * WHY:  the in-call screen needs mute / speaker / keypad / note toggles and big answer / end buttons.
+ */
+class RoundBtn(
+    ctx: Context,
+    private val kind: Ic,
+    caption: String,
+    private val baseColor: Int,
+    private val sizeDp: Int = 64,
+    private val rot: Float = 0f
+) : LinearLayout(ctx) {
+
+    private val circle = FrameLayout(ctx)
+    private val icon = ImageView(ctx)
+
+    var on: Boolean = false
+        set(v) {
+            field = v
+            paint()
+        }
+    var slash: Boolean = false
+        set(v) {
+            field = v
+            paint()
+        }
+
+    init {
+        orientation = VERTICAL
+        gravity = Gravity.CENTER_HORIZONTAL
+        circle.addView(icon, FrameLayout.LayoutParams(ctx.dp(sizeDp / 2), ctx.dp(sizeDp / 2), Gravity.CENTER))
+        addView(circle, LinearLayout.LayoutParams(ctx.dp(sizeDp), ctx.dp(sizeDp)))
+        if (caption.isNotEmpty()) {
+            val cap = ctx.tv(caption, 12f, Pal.dim)
+            cap.gravity = Gravity.CENTER
+            val lp = LinearLayout.LayoutParams(WP, WP)
+            lp.topMargin = ctx.dp(6)
+            addView(cap, lp)
+        }
+        paint()
+    }
+
+    private fun paint() {
+        val bg = if (on) Pal.text else baseColor
+        val fg = if (on) Pal.bg else if (baseColor == Pal.chip) Pal.text else Color.WHITE
+        circle.background = circleBg(bg)
+        icon.setImageDrawable(IconDrawable(kind, fg, slash, rot))
+    }
+}
+
+// ---------------------------------------------------------------------------------------------
+// Contact photos
+// ---------------------------------------------------------------------------------------------
+
+/**
+ * WHAT: loads contact photos in the background and keeps recent ones in memory.
+ * WHY:  [OWNER] photos in the lists. Decoding photos on the main thread would make scrolling jerky,
+ *       so they load quietly and pop in; until then (or if there is none) initials are shown.
+ */
+object Avatars {
+    private val cache = LruCache<Long, Bitmap>(120)
+    private val missing = HashSet<Long>()
+
+    fun get(contactId: Long, done: (Bitmap?) -> Unit) {
+        val hit = cache.get(contactId)
+        if (hit != null) { done(hit); return }
+        val none = synchronized(missing) { contactId in missing }
+        if (none) { done(null); return }
+        Bg.run {
+            var bmp: Bitmap? = null
+            try {
+                val uri = ContentUris.withAppendedId(ContactsContract.Contacts.CONTENT_URI, contactId)
+                val st = ContactsContract.Contacts.openContactPhotoInputStream(App.instance.contentResolver, uri, false)
+                if (st != null) st.use { bmp = BitmapFactory.decodeStream(it) }
+            } catch (e: Exception) {
+                bmp = null
+            }
+            val b = bmp
+            if (b != null) cache.put(contactId, b) else synchronized(missing) { missing.add(contactId) }
+            Bg.main { done(b) }
+        }
+    }
+
+    fun clear() {
+        cache.evictAll()
+        synchronized(missing) { missing.clear() }
+    }
+}
+
+/** A round picture: the contact's photo if there is one, otherwise coloured initials. */
+class AvatarView(ctx: Context, private val sizeDp: Int = 44) : View(ctx) {
+    private var bmp: Bitmap? = null
+    private var initials = "#"
+    private var bgc = Color.GRAY
+    private var key = 0L
+    private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val textPaint = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val tick = IconDrawable(Ic.CHECK, Color.WHITE)
+
+    /** True while the row is ticked in "select several" mode. */
+    var checked = false
+        set(v) {
+            field = v
+            invalidate()
+        }
+
+    init {
+        textPaint.color = Color.WHITE
+        textPaint.textAlign = Paint.Align.CENTER
+        textPaint.typeface = Typeface.DEFAULT_BOLD
+    }
+
+    fun bind(name: String, contactId: Long) {
+        initials = initialsOf(name)
+        bgc = colorFor(name)
+        bmp = null
+        key = contactId
+        invalidate()
+        if (contactId > 0) {
+            Avatars.get(contactId) { b ->
+                if (key == contactId && b != null) {
+                    bmp = b
+                    invalidate()
+                }
+            }
+        }
+    }
+
+    override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
+        setMeasuredDimension(dp(sizeDp), dp(sizeDp))
+    }
+
+    override fun onDraw(canvas: Canvas) {
+        val w = width.toFloat()
+        val h = height.toFloat()
+        paint.color = if (checked) Pal.accent else bgc
+        canvas.drawCircle(w / 2, h / 2, w / 2, paint)
+        val b = bmp
+        if (checked) {
+            tick.setBounds((w * 0.25f).toInt(), (h * 0.25f).toInt(), (w * 0.75f).toInt(), (h * 0.75f).toInt())
+            tick.draw(canvas)
+        } else if (b != null) {
+            val path = Path()
+            path.addCircle(w / 2, h / 2, w / 2, Path.Direction.CW)
+            canvas.save()
+            canvas.clipPath(path)
+            canvas.drawBitmap(b, null, RectF(0f, 0f, w, h), paint)
+            canvas.restore()
+        } else {
+            textPaint.textSize = h * 0.38f
+            canvas.drawText(initials, w / 2, h / 2 - (textPaint.ascent() + textPaint.descent()) / 2, textPaint)
+        }
+    }
+}
+
+// ---------------------------------------------------------------------------------------------
+// List rows
+// ---------------------------------------------------------------------------------------------
+
+/** What a row can ask the screen to do. MainActivity implements this. */
+interface RowActions {
+    fun callNumber(number: String)
+    fun personMenu(p: Person)
+    fun recentTap(r: CallRow)
+    fun recentLong(r: CallRow)
+    fun copy(text: String, what: String)
+    fun selecting(): Boolean
+    fun isSelected(r: CallRow): Boolean
+}
+
+/**
+ * WHAT: a list row that reacts to tap, long-press and a sideways swipe.
+ * WHY:  [OWNER] "swipe in any direction calls normally". A swipe past ~30% of the row width places the call
+ *       (using the SIM mode from Settings); a shorter swipe springs back. The green strip behind the row
+ *       and the word "Call" show what the swipe will do.
+ */
+abstract class SwipeRow(ctx: Context) : FrameLayout(ctx) {
+    protected val body = LinearLayout(ctx)
+    private val hintL = ctx.tv("Call", 16f, Color.WHITE, true)
+    private val hintR = ctx.tv("Call", 16f, Color.WHITE, true)
+    private val slop = ViewConfiguration.get(ctx).scaledTouchSlop
+    private var x0 = 0f
+    private var y0 = 0f
+    private var swiping = false
+
+    private val gestures = GestureDetector(ctx, object : GestureDetector.SimpleOnGestureListener() {
+        override fun onDown(e: MotionEvent): Boolean = true
+        override fun onSingleTapUp(e: MotionEvent): Boolean {
+            onTap()
+            return true
+        }
+        override fun onLongPress(e: MotionEvent) {
+            onLong(e.y)
+        }
+    })
+
+    init {
+        setBackgroundColor(Pal.green)
+        hintL.gravity = Gravity.CENTER_VERTICAL or Gravity.START
+        hintR.gravity = Gravity.CENTER_VERTICAL or Gravity.END
+        hintL.setPadding(ctx.dp(20), 0, ctx.dp(20), 0)
+        hintR.setPadding(ctx.dp(20), 0, ctx.dp(20), 0)
+        hintL.alpha = 0f
+        hintR.alpha = 0f
+        body.orientation = LinearLayout.HORIZONTAL
+        body.gravity = Gravity.CENTER_VERTICAL
+        body.setPadding(ctx.dp(16), ctx.dp(10), ctx.dp(16), ctx.dp(10))
+        body.setBackgroundColor(Pal.bg)
+        addView(hintL, FrameLayout.LayoutParams(MP, MP))
+        addView(hintR, FrameLayout.LayoutParams(MP, MP))
+        addView(body, FrameLayout.LayoutParams(MP, WP))
+        body.setOnTouchListener { v, e -> touch(v, e) }
+    }
+
+    abstract fun onTap()
+    abstract fun onLong(y: Float)
+    abstract fun onSwipe()
+    /** Rows can refuse swipes (for example while "select several" mode is active). */
+    open fun swipeAllowed(): Boolean = true
+
+    protected fun resetSwipe() {
+        body.animate().cancel()
+        body.translationX = 0f
+        hintL.alpha = 0f
+        hintR.alpha = 0f
+    }
+
+    private fun touch(v: View, e: MotionEvent): Boolean {
+        gestures.onTouchEvent(e)
+        when (e.actionMasked) {
+            MotionEvent.ACTION_DOWN -> {
+                x0 = e.rawX
+                y0 = e.rawY
+                swiping = false
+            }
+            MotionEvent.ACTION_MOVE -> {
+                val dx = e.rawX - x0
+                val dy = e.rawY - y0
+                if (!swiping && swipeAllowed() && abs(dx) > slop * 2 && abs(dx) > abs(dy) * 1.5f) {
+                    swiping = true
+                    // stop the list from scrolling sideways-vertical while the row is being swiped
+                    parent?.requestDisallowInterceptTouchEvent(true)
+                }
+                if (swiping) {
+                    v.translationX = dx
+                    hintL.alpha = if (dx > 0) 1f else 0f
+                    hintR.alpha = if (dx < 0) 1f else 0f
+                }
+            }
+            MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                val far = abs(v.translationX) > width * 0.30f
+                val fire = swiping && e.actionMasked == MotionEvent.ACTION_UP && far
+                v.animate().translationX(0f).setDuration(160).start()
+                hintL.animate().alpha(0f).setDuration(160).start()
+                hintR.animate().alpha(0f).setDuration(160).start()
+                swiping = false
+                parent?.requestDisallowInterceptTouchEvent(false)
+                if (fire) onSwipe()
+            }
+        }
+        return true
+    }
+}
+
+/**
+ * Contacts / Favourites row.
+ * [OWNER] 2 lines: name, number. Right side: where the contact comes from (Google, WhatsApp, SIM 1...).
+ * Tap = options menu. Long-press the name = copy name, long-press the number = copy number. Swipe = call.
+ */
+class PersonRow(ctx: Context, private val act: RowActions) : SwipeRow(ctx) {
+    var person: Person? = null
+    private val av = AvatarView(ctx, 44)
+    private val col = LinearLayout(ctx)
+    private val name = ctx.tv("", 17f, Pal.text, true)
+    private val num = ctx.tv("", 14f, Pal.dim)
+    private val src = ctx.tv("", 12f, Pal.dim)
+
+    init {
+        col.orientation = LinearLayout.VERTICAL
+        name.maxLines = 1
+        name.ellipsize = android.text.TextUtils.TruncateAt.END
+        num.maxLines = 1
+        col.addView(name, LinearLayout.LayoutParams(MP, WP))
+        col.addView(num, LinearLayout.LayoutParams(MP, WP))
+        src.background = ctx.pillBg(Pal.chip, 10)
+        src.setPadding(ctx.dp(8), ctx.dp(2), ctx.dp(8), ctx.dp(2))
+        body.addView(av, LinearLayout.LayoutParams(ctx.dp(44), ctx.dp(44)))
+        val lp = LinearLayout.LayoutParams(0, WP, 1f)
+        lp.leftMargin = ctx.dp(14)
+        lp.rightMargin = ctx.dp(8)
+        body.addView(col, lp)
+        body.addView(src, LinearLayout.LayoutParams(WP, WP))
+    }
+
+    fun bind(p: Person) {
+        person = p
+        resetSwipe()
+        av.bind(p.name, p.contactId)
+        name.text = p.name + sourceShort(p.account, p.accountName).let { if (it.isEmpty()) "" else "  \u00B7  $it" }
+        val extra = if (p.numbers.size > 1) "  +${p.numbers.size - 1}" else ""
+        num.text = p.primaryNumber + extra
+        src.text = p.source
+        body.setBackgroundColor(Pal.bg)
+    }
+
+    override fun onTap() { person?.let { act.personMenu(it) } }
+
+    override fun onLong(y: Float) {
+        val p = person ?: return
+        if (y < col.top + name.bottom) act.copy(p.name, "Name") else act.copy(p.primaryNumber, "Number")
+    }
+
+    override fun onSwipe() {
+        val n = person?.primaryNumber.orEmpty()
+        if (n.isNotEmpty()) act.callNumber(n)
+    }
+}
+
+/**
+ * Recent row.
+ * [OWNER] 2 lines: name (with a count when calls are folded), number with a call-type icon.
+ * Right side: time of the call and which SIM took it. Tap = options, long-press = select several, swipe = call back.
+ */
+class RecentRow(ctx: Context, private val act: RowActions) : SwipeRow(ctx) {
+    var row: CallRow? = null
+    private val av = AvatarView(ctx, 44)
+    private val col = LinearLayout(ctx)
+    private val name = ctx.tv("", 17f, Pal.text, true)
+    private val num = ctx.tv("", 14f, Pal.dim)
+    private val right = LinearLayout(ctx)
+    private val time = ctx.tv("", 13f, Pal.dim)
+    private val sim = ctx.tv("", 12f, Pal.dim)
+    private val legs = LinearLayout(ctx)   // one line per call in the lot
+
+    init {
+        col.orientation = LinearLayout.VERTICAL
+        name.maxLines = 1
+        name.ellipsize = android.text.TextUtils.TruncateAt.END
+        num.maxLines = 1
+        col.addView(name, LinearLayout.LayoutParams(MP, WP))
+        col.addView(num, LinearLayout.LayoutParams(MP, WP))
+        legs.orientation = LinearLayout.VERTICAL
+        col.addView(legs, LinearLayout.LayoutParams(MP, WP))
+        right.orientation = LinearLayout.VERTICAL
+        right.gravity = Gravity.END
+        right.addView(time, LinearLayout.LayoutParams(WP, WP))
+        right.addView(sim, LinearLayout.LayoutParams(WP, WP))
+        body.addView(av, LinearLayout.LayoutParams(ctx.dp(44), ctx.dp(44)))
+        val lp = LinearLayout.LayoutParams(0, WP, 1f)
+        lp.leftMargin = ctx.dp(14)
+        lp.rightMargin = ctx.dp(8)
+        body.addView(col, lp)
+        body.addView(right, LinearLayout.LayoutParams(WP, WP))
+    }
+
+    fun bind(r: CallRow, selected: Boolean) {
+        row = r
+        resetSwipe()
+        av.bind(r.name, r.contactId)
+        av.checked = selected
+        name.text = if (r.count > 1) "${r.name} (${r.count})" else r.name
+        name.setTextColor(if (r.type == CallLog.Calls.MISSED_TYPE) Pal.red else Pal.text)
+        val ic = IconDrawable(iconForType(r.type), colorForType(r.type))
+        ic.setBounds(0, 0, dp(14), dp(14))
+        num.setCompoundDrawables(ic, null, null, null)
+        num.compoundDrawablePadding = dp(6)
+        num.text = r.numberShown
+        time.text = Fmt.time(r.date)
+        legs.removeAllViews()   // [OWNER] per-call times are shown on the detail screen, not in the list
+        sim.text = (if (r.blocked) "Blocked  " else "") + r.sim   // [OWNER] the mark that tells blocked calls apart
+        // DECISION: the SIM label uses the colour chosen for that SIM in Settings, so SIM 1 and SIM 2 are easy to tell apart.
+        sim.setTextColor(if (r.blocked) 0xFFD64545.toInt() else when (r.sim) { "SIM 1" -> SimColors.forSlot(0); "SIM 2" -> SimColors.forSlot(1); else -> Pal.dim })
+        sim.visibility = if (r.sim.isEmpty()) GONE else VISIBLE
+        body.setBackgroundColor(if (selected) Pal.sel else Pal.bg)
+    }
+
+    override fun swipeAllowed(): Boolean = !act.selecting()
+
+    override fun onTap() { row?.let { act.recentTap(it) } }
+
+    override fun onLong(y: Float) { row?.let { act.recentLong(it) } }
+
+    override fun onSwipe() {
+        val n = row?.number.orEmpty()
+        if (n.isNotEmpty()) act.callNumber(n)
+    }
+
+    companion object {
+        fun iconForType(t: Int): Ic = when (t) {
+            CallLog.Calls.OUTGOING_TYPE -> Ic.DIALED
+            CallLog.Calls.INCOMING_TYPE -> Ic.RECEIVED
+            CallLog.Calls.MISSED_TYPE -> Ic.MISSED
+            CallLog.Calls.REJECTED_TYPE -> Ic.REJECTED
+            else -> Ic.ALL
+        }
+
+        fun colorForType(t: Int): Int = when (t) {
+            CallLog.Calls.INCOMING_TYPE -> Pal.green
+            CallLog.Calls.MISSED_TYPE, CallLog.Calls.REJECTED_TYPE -> Pal.red
+            else -> Pal.dim
+        }
+    }
+}
+
+/** [OWNER] The "Today / Yesterday / Mon, 8 Dec 2026" heading row. */
+class HeaderRow(ctx: Context) : TextView(ctx) {
+    init {
+        textSize = 13f
+        typeface = Typeface.DEFAULT_BOLD
+        setTextColor(Pal.dim)
+        setPadding(ctx.dp(16), ctx.dp(14), ctx.dp(16), ctx.dp(6))
+        setBackgroundColor(Pal.bg)
+    }
+
+    fun bind(h: DayHeader) {
+        text = h.label
+    }
+}
+
+// ---------------------------------------------------------------------------------------------
+// List adapter and A-Z bar
+// ---------------------------------------------------------------------------------------------
+
+/**
+ * WHAT: one adapter for every list in the app. The screen says which row type an item needs, how to
+ *       create it and how to fill it. [COMMON]
+ */
+class ItemsAdapter(
+    private val types: Int,
+    private val typeOf: (Any) -> Int,
+    private val make: (Int) -> View,
+    private val bind: (View, Any) -> Unit
+) : BaseAdapter() {
+    var items: List<Any> = emptyList()
+        private set
+
+    fun set(l: List<Any>) {
+        items = l
+        notifyDataSetChanged()
+    }
+
+    override fun getCount(): Int = items.size
+    override fun getItem(position: Int): Any = items[position]
+    override fun getItemId(position: Int): Long = position.toLong()
+    override fun getViewTypeCount(): Int = types
+    override fun getItemViewType(position: Int): Int = typeOf(items[position])
+
+    override fun getView(position: Int, convertView: View?, parent: ViewGroup?): View {
+        val item = items[position]
+        val v = convertView ?: make(typeOf(item))
+        bind(v, item)
+        return v
+    }
+}
+
+/**
+ * [OWNER] The letter strip on the right of the contact list.
+ * Shows only letters that have contacts: English first, then Bangla. Touch or drag to jump to a letter.
+ *
+ * DECISION (owner layout): the strip is compact. Each letter has a fixed small height, and the strip starts a quarter
+ * of the way down the screen. If the letters would not fit in the lower three quarters (a small window, such as
+ * split screen), the strip uses the full height instead and the letters share it evenly.
+ */
+class LetterBar(ctx: Context, private val onPick: (Char) -> Unit) : LinearLayout(ctx) {
+    private val appCtx = ctx
+    private var letters: List<Char> = emptyList()
+    private var contentH = 1             // pixel height the letters really occupy, used to map a touch to a letter
+
+    init { orientation = VERTICAL }
+
+    fun setLetters(present: Collection<Char>) {
+        letters = present.distinct().sortedWith(compareBy<Char>({ it !in 'A'..'Z' }, { it }))
+        removeAllViews()
+        for (ch in letters) {
+            val t = appCtx.tv(ch.toString(), 10f, Pal.dim, true)
+            t.gravity = Gravity.CENTER
+            addView(t, LinearLayout.LayoutParams(MP, 0, 1f))
+        }
+        relayout()
+    }
+
+    override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
+        super.onSizeChanged(w, h, oldw, oldh)
+        relayout()
+    }
+
+    private fun relayout() {
+        val avail = height
+        if (avail <= 0 || letters.isEmpty()) return
+        val cell = appCtx.dp(15)
+        val need = letters.size * cell
+        if (need <= avail * 3 / 4) {
+            setPadding(0, avail / 4, 0, 0)                       // compact: leave the top quarter empty
+            for (i in 0 until childCount) getChildAt(i).layoutParams = LinearLayout.LayoutParams(MP, cell)
+            contentH = need
+        } else {
+            setPadding(0, 0, 0, 0)                               // tight: use the whole height
+            for (i in 0 until childCount) getChildAt(i).layoutParams = LinearLayout.LayoutParams(MP, 0, 1f)
+            contentH = avail
+        }
+        requestLayout()
+    }
+
+    override fun onTouchEvent(e: MotionEvent): Boolean {
+        if (e.actionMasked == MotionEvent.ACTION_DOWN) parent?.requestDisallowInterceptTouchEvent(true)
+        if (letters.isNotEmpty() && (e.actionMasked == MotionEvent.ACTION_DOWN || e.actionMasked == MotionEvent.ACTION_MOVE)) {
+            val i = ((e.y - paddingTop) / contentH * letters.size).toInt().coerceIn(0, letters.size - 1)
+            onPick(letters[i])
+        }
+        return true
+    }
+}
+
+// ---------------------------------------------------------------------------------------------
+// Keypad grid (shared by the main keypad and the in-call keypad)
+// ---------------------------------------------------------------------------------------------
+
+/**
+ * WHAT: the 4 x 3 key block (1-9, *, 0, #) with the small letters under each digit.
+ * WHY:  the main keypad and the in-call keypad must look and behave the same, so they share this builder.
+ * [onKey] gets the pressed key. Long-press on 0 sends "+" (usual phone behaviour).  [COMMON]
+ */
+fun Context.keyGrid(rowHeightDp: Int, onKey: (View, String) -> Unit): LinearLayout {
+    // DECISION: each key shows its English letters, and the Bangla letters of the traditional feature-phone keypad
+    // under them (the same ranges as T9.BANGLA_KEYS, which the search uses).
+    val rows = listOf(
+        listOf(Triple("1", "", "\u0982 \u0983 \u0981"), Triple("2", "ABC", "অ-ঋ"), Triple("3", "DEF", "এ-ঔ")),
+        listOf(Triple("4", "GHI", "ক-ঙ"), Triple("5", "JKL", "চ-ঞ"), Triple("6", "MNO", "ট-ণ")),
+        listOf(Triple("7", "PQRS", "ত-ন"), Triple("8", "TUV", "প-ম"), Triple("9", "WXYZ", "য-স")),
+        listOf(Triple("*", "", ""), Triple("0", "+", "হ-ৎ"), Triple("#", "", ""))
+    )
+    val grid = LinearLayout(this)
+    grid.orientation = LinearLayout.VERTICAL
+    for (r in rows) {
+        val line = LinearLayout(this)
+        line.orientation = LinearLayout.HORIZONTAL
+        for ((d, letters, bangla) in r) {
+            val cell = LinearLayout(this)
+            cell.orientation = LinearLayout.VERTICAL
+            cell.gravity = Gravity.CENTER
+            cell.background = pressBg()
+            cell.addView(tv(d, 26f, Pal.text), LinearLayout.LayoutParams(WP, WP))
+            if (letters.isNotEmpty()) cell.addView(tv(letters, 9f, Pal.dim), LinearLayout.LayoutParams(WP, WP))
+            if (bangla.isNotEmpty()) cell.addView(tv(bangla, 9f, Pal.dim), LinearLayout.LayoutParams(WP, WP))
+            cell.setOnClickListener { onKey(it, d) }
+            if (d == "0") cell.setOnLongClickListener { onKey(it, "+"); true }
+            line.addView(cell, LinearLayout.LayoutParams(0, dp(rowHeightDp), 1f))
+        }
+        grid.addView(line, LinearLayout.LayoutParams(MP, WP))
+    }
+    return grid
+}

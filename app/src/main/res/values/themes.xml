@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  WHAT: three window themes - follow phone, always light, always dark.
+  WHY:  [OWNER] Settings offers Light / Dark / Follow phone. The app paints its own colours (see Theme.kt);
+        these themes only decide how system pieces such as dialogs look.
+-->
+<resources>
+    <style name="Theme.AnyPhone.Follow" parent="android:Theme.DeviceDefault.DayNight">
+        <item name="android:windowActionBar">false</item>
+        <item name="android:windowNoTitle">true</item>
+    </style>
+    <style name="Theme.AnyPhone.Light" parent="android:Theme.DeviceDefault.Light">
+        <item name="android:windowActionBar">false</item>
+        <item name="android:windowNoTitle">true</item>
+    </style>
+    <style name="Theme.AnyPhone.Dark" parent="android:Theme.DeviceDefault">
+        <item name="android:windowActionBar">false</item>
+        <item name="android:windowNoTitle">true</item>
+    </style>
+</resources>
