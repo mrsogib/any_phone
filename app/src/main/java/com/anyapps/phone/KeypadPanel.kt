@@ -80,7 +80,7 @@ class KeypadPanel(private val act: Activity, private val actions: RowActions) : 
         addView(numRow, LinearLayout.LayoutParams(MP, WP))
 
         // the keys
-        addView(act.keyGrid(62) { v, k -> press(v, k) }, LinearLayout.LayoutParams(MP, WP))
+        addView(act.keyGrid(78) { v, k -> press(v, k) }, LinearLayout.LayoutParams(MP, WP))
 
         // call button(s)
         callRow.orientation = HORIZONTAL
@@ -272,31 +272,29 @@ class KeypadPanel(private val act: Activity, private val actions: RowActions) : 
     private fun buildCallRow() {
         callRow.removeAllViews()
         val slots = Sims.active(act)
-        hint.text = ""
+        hint.text = ""          // DECISION: no help text under the buttons (owner request)
         if (slots.size < 2) {
-            val only = RoundBtn(act, Ic.PHONE, "", Pal.green, 68)
+            val only = CallCircle(act, Pal.green, "")
             only.setOnClickListener { place(null) }
-            callRow.addView(only, LinearLayout.LayoutParams(WP, WP))
+            callRow.addView(only, LinearLayout.LayoutParams(act.dp(68), act.dp(68)))
             return
         }
         val def = slots.firstOrNull { it.index == Prefs.defaultSlot } ?: slots[0]
         val notDef = slots.firstOrNull { it.handle != def.handle } ?: slots[1]
         val gap = act.dp(22)
 
-        val left = simButton(notDef.index + 1, SimColors.forSlot(notDef.index), 56)
+        val left = CallCircle(act, SimColors.forSlot(notDef.index), "${notDef.index + 1}")
         left.setOnClickListener { placeSuggested(notDef.handle) }
         callRow.addView(left, LinearLayout.LayoutParams(act.dp(56), act.dp(56)).apply { leftMargin = gap; rightMargin = gap })
 
-        val middle = simButton(def.index + 1, SimColors.forSlot(def.index), 72)
+        val middle = CallCircle(act, SimColors.forSlot(def.index), "${def.index + 1}")
         middle.setOnClickListener { placeSuggested(def.handle) }
         callRow.addView(middle, LinearLayout.LayoutParams(act.dp(72), act.dp(72)).apply { leftMargin = gap; rightMargin = gap })
 
-        val exact = RoundBtn(act, Ic.PHONE, "", EXACT_COLOR, 56)
+        val exact = CallCircle(act, EXACT_COLOR, "")
         exact.setOnClickListener { place(null) }
         exact.setOnLongClickListener { place(notDef.handle); true }
-        callRow.addView(exact, LinearLayout.LayoutParams(WP, WP).apply { leftMargin = gap; rightMargin = gap })
-
-        hint.text = "Left and middle: top match via that SIM. Right: exact number (hold: other SIM)"
+        callRow.addView(exact, LinearLayout.LayoutParams(act.dp(56), act.dp(56)).apply { leftMargin = gap; rightMargin = gap })
     }
 
     /** Calls the top match through [h], or what is typed when nothing matches. An empty box fills in the last number. */
@@ -305,26 +303,9 @@ class KeypadPanel(private val act: Activity, private val actions: RowActions) : 
         placeNumber(topNumber ?: digits, h)
     }
 
-    // DECISION: a SIM call button is the app icon, small, with the SIM number (1 or 2) above it. Both sit inside
-    // the button's own circle, filled with the SIM's colour from Settings. The number is sized to the icon's width.
-    private fun simButton(num: Int, color: Int, sizeDp: Int): View {
-        val size = act.dp(sizeDp)
-        val box = android.widget.FrameLayout(act)
-        box.background = android.graphics.drawable.GradientDrawable().apply {
-            shape = android.graphics.drawable.GradientDrawable.OVAL
-            setColor(color)
-        }
-        val iconPx = act.dp(sizeDp / 2)
-        val icon = android.widget.ImageView(act)
-        icon.setImageResource(R.drawable.ic_launcher_foreground)
-        box.addView(icon, android.widget.FrameLayout.LayoutParams(iconPx, iconPx, android.view.Gravity.CENTER))
-        val label = act.tv("$num", (sizeDp / 5).toFloat(), android.graphics.Color.WHITE, true)
-        label.gravity = android.view.Gravity.CENTER
-        box.addView(label, android.widget.FrameLayout.LayoutParams(iconPx, android.view.ViewGroup.LayoutParams.WRAP_CONTENT,
-            android.view.Gravity.CENTER_HORIZONTAL or android.view.Gravity.TOP).apply { topMargin = act.dp(2) })
-        return box.also { it.layoutParams = LinearLayout.LayoutParams(size, size) }
-    }
-
+    // DECISION: the call button does two jobs. With an empty box it fills in the most recent number, so the user can
+    // edit it before calling. With a number in the box it calls that number. Why: a slip of the finger must never place
+    // a call to the wrong person.
     /** Empty box: fills in the most recent dialled number. Otherwise calls the number in the box. */
     private fun place(h: PhoneAccountHandle?) {
         if (digits.isEmpty()) {

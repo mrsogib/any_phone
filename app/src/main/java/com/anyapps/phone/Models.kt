@@ -54,7 +54,7 @@ class Person(
     val primaryNumber: String get() = numbers.firstOrNull()?.value.orEmpty()
 
     /** [OWNER] Human-readable source: Google, Phone, SIM 1, WhatsApp, Telegram... */
-    val source: String by lazy { ContactsRepo.sourceLabel(account) }
+    val source: String by lazy { ContactsRepo.tagFor(account, accountName) }
 
     /** Letter used by the A-Z bar; anything that is not a letter goes under '#'. */
     // DECISION: letters group contacts for the A-Z side bar. English A-Z and Bangla letters (Unicode block

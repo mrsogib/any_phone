@@ -67,6 +67,7 @@ class MainActivity : BaseActivity(), RowActions {
     private lateinit var bottomLine: View
     private var letterBar: LetterBar? = null
     private lateinit var searchIcon: View
+    private lateinit var stickyDay: TextView
     private lateinit var fab: ImageView
     private val navIcons = ArrayList<ImageView>()
     private val navLabels = ArrayList<TextView>()
@@ -134,6 +135,7 @@ class MainActivity : BaseActivity(), RowActions {
 
     override fun onResume() {
         super.onResume()
+        Dialogs.askSimNumbers(this)   // DECISION: a new or swapped SIM whose number cannot be read is asked about once
         val sig = Prefs.recentTabsRaw + "|" + Prefs.contactTabsRaw
         if (sig != tabSig) {          // tab on/off or order changed in Settings
             tabSig = sig
@@ -249,6 +251,13 @@ class MainActivity : BaseActivity(), RowActions {
         header.addView(headerIcon(Ic.GEAR) { startActivity(Intent(this, SettingsActivity::class.java)) })
         col.addView(header, LinearLayout.LayoutParams(MP, WP))
 
+        // DECISION (owner request): while Recent is scrolled, this thin line under the title names the day of the entry at
+        // the top of the screen, so the date stays in view after its heading has scrolled away.
+        stickyDay = tv("", 13f, Pal.dim, true)
+        stickyDay.setPadding(dp(20), 0, dp(20), dp(4))
+        stickyDay.visibility = View.GONE
+        col.addView(stickyDay, LinearLayout.LayoutParams(MP, WP))
+
         // select-several bar (replaces the header while selecting)
         selBar = LinearLayout(this)
         selBar.orientation = LinearLayout.HORIZONTAL
@@ -295,6 +304,10 @@ class MainActivity : BaseActivity(), RowActions {
         // that is wider (Android 10+ lets us set the width) so it is easy to grab.
         contactsPage.list.isVerticalScrollBarEnabled = false
         contactsPage.list.isFastScrollEnabled = false
+        recentPage.list.setOnScrollListener(object : android.widget.AbsListView.OnScrollListener {
+            override fun onScrollStateChanged(view: android.widget.AbsListView, scrollState: Int) {}
+            override fun onScroll(view: android.widget.AbsListView, first: Int, visible: Int, total: Int) = updateStickyDay(first)
+        })
         recentPage.list.isFastScrollEnabled = true
         if (android.os.Build.VERSION.SDK_INT >= 29) {
             recentPage.list.scrollBarSize = dp(12)
@@ -372,7 +385,7 @@ class MainActivity : BaseActivity(), RowActions {
         box.addView(iv, LinearLayout.LayoutParams(dp(26), dp(26)))
         val t = tv(label, 12f, Pal.dim, true)
         t.gravity = Gravity.CENTER
-        box.addView(t, LinearLayout.LayoutParams(WP, WP))
+        // DECISION: the bottom bar shows icons only (owner request). The label view stays off screen so the colour code is unchanged.
         box.setOnClickListener { selectMain(index) }
         navIcons.add(iv)
         navLabels.add(t)
@@ -438,14 +451,36 @@ class MainActivity : BaseActivity(), RowActions {
         contactsRow.visibility = if (!recent && contactSub == ContactTab.CONTACTS) View.VISIBLE else View.GONE
         favPage.root.visibility = if (!recent && contactSub == ContactTab.FAVOURITES) View.VISIBLE else View.GONE
         groupsView.visibility = if (!recent && contactSub == ContactTab.GROUPS) View.VISIBLE else View.GONE
+        if (!recent && contactSub == ContactTab.GROUPS) groupsView.text = Groups.summary()
         // [OWNER] the heading shows the selected subtab's name, e.g. "Missed" or "Favourites"
-        titleTv.text = if (recent) RecentTab.names[recentSub] ?: "Recent" else ContactTab.names[contactSub] ?: "Contacts"
+        // DECISION (owner rule): with two or more sub-tabs switched on, the heading is the selected sub-tab's name and the
+        // sub-tab bar shows. With only one on, there is no sub-tab bar and the heading is the main tab's name.
+        val enabledTabs = (if (recent) Prefs.recentTabs() else Prefs.contactTabs()).count { it.second }
+        titleTv.text = if (enabledTabs >= 2) {
+            if (recent) RecentTab.names[recentSub] ?: "Recent" else ContactTab.names[contactSub] ?: "Contacts"
+        } else {
+            if (recent) "Recent" else "Contacts"
+        }
         filterIcon.visibility = if (recent) View.GONE else View.VISIBLE
         paintNav()
         updateFab()
     }
 
+    /** Shows the day of the entry at the top of Recent once the list has scrolled (see stickyDay). */
+    private fun updateStickyDay(first: Int) {
+        val child = recentPage.list.getChildAt(0)
+        val scrolled = first > 0 || (child != null && child.top < 0)
+        val label = when (val item = recentAdapter.items.getOrNull(first)) {
+            is DayHeader -> item.label
+            is CallRow -> Fmt.day(item.date)
+            else -> ""
+        }
+        stickyDay.text = label
+        stickyDay.visibility = if (scrolled && label.isNotEmpty() && recentPage.list.isShown && !keypad.isOpen()) View.VISIBLE else View.GONE
+    }
+
     private fun updateFab() {
+        if (keypad.isOpen() || !recentPage.list.isShown) stickyDay.visibility = View.GONE
         fab.visibility = if (keypad.isOpen() || selMode) View.GONE else View.VISIBLE
         // [OWNER] the dialpad replaces the bottom tab bar while it is open
         val bars = if (keypad.isOpen()) View.GONE else View.VISIBLE
@@ -661,19 +696,33 @@ class MainActivity : BaseActivity(), RowActions {
         if (selMode) toggleSel(r) else enterSel(r)
     }
 
+    /**
+     * DECISION (owner list): the actions on a Recent entry are: see the call history, Add to contacts or Edit contact,
+     * See notes and Edit notes, plus Copy number. There is no Call and no Block here: calls start from the dial pad or a
+     * contact, and blocking lives in Settings.
+     */
     private fun recentMenu(r: CallRow) {
         val items = ArrayList<String>()
         val acts = ArrayList<() -> Unit>()
-        items.add("Call")
-        acts.add { callNumber(r.number) }
-        items.add("Copy number")
-        acts.add { copy(r.number, "Number") }
-        if (r.number.isNotBlank() && ContactsRepo.personFor(r.number) == null) {
+        items.add("See call history")
+        acts.add {
+            RecentStore.row = r
+            startActivity(Intent(this, RecentDetailActivity::class.java))
+        }
+        val person = ContactsRepo.personFor(r.number)
+        if (person != null) {
+            items.add("Edit contact")
+            acts.add { editContact(person) }
+        } else if (r.number.isNotBlank()) {
             items.add("Add to contacts")
             acts.add { insertContact(r.number) }
         }
-        items.add("Note")
+        items.add("See notes")
+        acts.add { Dialogs.seeNotes(this, r.number) }
+        items.add("Edit notes")
         acts.add { Dialogs.note(this, r.number, r.date) }
+        items.add("Copy number")
+        acts.add { copy(r.number, "Number") }
         AlertDialog.Builder(this)
             .setTitle(r.name)
             .setItems(items.toTypedArray()) { _, i -> acts[i]() }

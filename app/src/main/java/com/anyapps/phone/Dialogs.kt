@@ -155,6 +155,56 @@ object Dialogs {
     }
 
     /** [OWNER] Note for one call, matched by number and call time. Saving an empty text removes the note. */
+    /**
+     * Asks for the phone number of a SIM that is new in the phone, when it could not be read automatically. The dialog
+     * appears once per SIM; saving stores the number, "Not now" leaves it unknown (the app then shows "Removed SIM"
+     * labels without a number for that SIM's old calls).
+     */
+    fun askSimNumbers(act: Activity) {
+        val need = Sims.needNumber(act)
+        if (need.isEmpty()) return
+        val box = android.widget.LinearLayout(act)
+        box.orientation = android.widget.LinearLayout.VERTICAL
+        box.setPadding(act.dp(20), act.dp(8), act.dp(20), act.dp(8))
+        val inputs = ArrayList<Pair<Sims.Entry, EditText>>()
+        for (e in need) {
+            val label = android.widget.TextView(act)
+            label.text = "SIM ${e.slot}: the phone did not tell the number"
+            box.addView(label)
+            val input = EditText(act)
+            input.inputType = android.text.InputType.TYPE_CLASS_PHONE
+            input.hint = "Phone number of this SIM"
+            box.addView(input)
+            inputs.add(e to input)
+        }
+        val keys = need.map { it.key }
+        AlertDialog.Builder(act)
+            .setTitle("New SIM detected")
+            .setView(box)
+            .setPositiveButton("Save") { _, _ ->
+                for ((e, input) in inputs) {
+                    val n = input.text.toString().trim()
+                    if (n.isNotEmpty()) Sims.setUserNumber(e.key, n)
+                }
+                Sims.markAsked(keys)
+            }
+            .setNegativeButton("Not now") { _, _ -> Sims.markAsked(keys) }
+            .setOnCancelListener { Sims.markAsked(keys) }
+            .show()
+    }
+
+    /** Shows every note of the contact (all its numbers together), as it is written in the notes file. */
+    fun seeNotes(act: Activity, number: String) {
+        val t = NoteFiles.text(number)
+        val body = android.widget.TextView(act)
+        body.text = if (t.isBlank()) "No notes yet" else t
+        body.textSize = 15f
+        body.setPadding(act.dp(20), act.dp(12), act.dp(20), act.dp(12))
+        val scroll = android.widget.ScrollView(act)
+        scroll.addView(body)
+        AlertDialog.Builder(act).setTitle("Notes").setView(scroll).setPositiveButton("Close", null).show()
+    }
+
     fun note(act: Activity, number: String, whenMs: Long) {
         val input = EditText(act)
         input.setText(CallNotes.find(number, whenMs))

@@ -69,7 +69,7 @@ object ContactsRepo {
     private fun ensureCache() {
         val hidden = Prefs.hiddenSources
         if (cacheAll === all && cacheHidden == hidden) return
-        val list = all.filter { it.account !in hidden }
+        val list = all.filter { sourceKey(it.account, it.accountName) !in hidden }
         val idx = HashMap<String, Person>()
         for (p in list) {
             for (n in p.numbers) {
@@ -84,20 +84,69 @@ object ContactsRepo {
     }
 
     /** [OWNER] distinct sources with how many contacts each has - feeds the "show contacts from" dialog. */
-    // DECISION: the list is every source the phone knows about, not only those that hold contacts today:
-    // (1) sources with contacts, (2) accounts registered for contact sync, (3) well-known apps. Empty ones show (0).
-    // Why: the owner needs to switch a source on or off before its first contact arrives.
+    // DECISION: sources are listed one per ACCOUNT (owner request): each Gmail address on its own, each SIM by its name,
+    // the phone's own storage once, and each messaging app once. This phone registers its own storage under two internal
+    // type names ("Phone" and "Phone Account"). Both are the same place to the owner, so they are merged into "Phone".
+    // Sources with no contacts yet are listed too (shown as 0), so one can be switched on or off before its first contact.
     private val COMMON_SOURCES = listOf(
-        "com.android.local", "com.google", "com.whatsapp", "org.telegram.messenger", "com.imo.android.imoim", "com.viber.voip"
+        "com.android.local", "com.whatsapp", "org.telegram.messenger", "com.imo.android.imoim", "com.viber.voip"
     )
 
+    private fun isSim(type: String): Boolean {
+        val l = type.lowercase()
+        return simPattern.containsMatchIn(l) || l.contains("sim account") || l.contains("usim")
+    }
+
+    private fun isPhone(type: String): Boolean {
+        val l = type.lowercase()
+        return l.isEmpty() || l == "com.android.local" || l.contains("contact.phone") || l.startsWith("phone")
+    }
+
+    /** The key one source is stored under in the hidden list: it tells accounts of the same kind apart. */
+    fun sourceKey(type: String, name: String): String = when {
+        isSim(type) -> "sim|$name"
+        isPhone(type) -> "phone"
+        sourceLabel(type) == "Google" -> "google|$name"
+        else -> sourceLabel(type).lowercase()
+    }
+
+    /**
+     * DECISION: the tag on the right of a contact row: SIM 1, SIM 2, Phone, Gmail, WhatsApp, ... A SIM contact is tagged
+     * by the slot number in its account name ("SIM1" becomes "SIM 1"). A name that is not a slot (such as "USIM5") is
+     * shown as the phone gives it, because guessing the slot would be wrong.
+     */
+    fun tagFor(type: String, name: String): String {
+        if (isSim(type)) {
+            val slot = Regex("\\d+").find(name)?.value?.toIntOrNull()
+            return if (slot != null && slot in 1..2) "SIM $slot" else name.ifBlank { "SIM" }
+        }
+        if (isPhone(type)) return "Phone"
+        val label = sourceLabel(type)
+        return if (label == "Google") "Gmail" else label
+    }
+
+    /** The name in the "Show contacts from" list. It also tells several accounts of one kind apart. */
+    private fun dialogLabel(type: String, name: String): String {
+        val tag = tagFor(type, name)
+        return when {
+            isSim(type) -> if (tag.startsWith("SIM ")) tag else "SIM card $tag"
+            tag == "Gmail" && name.isNotBlank() -> "Gmail ($name)"
+            else -> tag
+        }
+    }
+
     fun sources(): List<Source> {
-        val counts = all.groupBy { it.account }.mapValues { it.value.size }
-        val types = LinkedHashSet<String>()
-        types.addAll(counts.keys)
-        types.addAll(syncedAccountTypes())
-        types.addAll(COMMON_SOURCES)
-        return types.map { Source(it, sourceLabel(it), counts[it] ?: 0) }.sortedBy { it.label }
+        val out = LinkedHashMap<String, Source>()
+        for ((key, list) in all.groupBy { sourceKey(it.account, it.accountName) }) {
+            val p = list.first()
+            out[key] = Source(key, dialogLabel(p.account, p.accountName), list.size)
+        }
+        for (t in syncedAccountTypes() + COMMON_SOURCES) {
+            val key = sourceKey(t, "")
+            if (key.endsWith("|") || key in out) continue       // a SIM or Gmail account is listed by its real name
+            out[key] = Source(key, dialogLabel(t, ""), 0)
+        }
+        return out.values.sortedBy { it.label }
     }
 
     /** Account types the phone lists for contact sync, even when they have no contacts. */

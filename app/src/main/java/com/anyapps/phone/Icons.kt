@@ -57,17 +57,35 @@ class IconDrawable(
         fun line(x1: Float, y1: Float, x2: Float, y2: Float) = c.drawLine(x1, y1, x2, y2, p)
         fun fill() { p.style = Paint.Style.FILL }
         fun stroke() { p.style = Paint.Style.STROKE }
+        // The handset used by the call-type icons: a curved body from the top-left down to the bottom-right.
+        fun handset() {
+            val w = p.strokeWidth
+            p.strokeWidth = 3f
+            val path = Path()
+            path.moveTo(4f, 7f); path.cubicTo(4f, 15f, 9f, 20f, 17f, 20f)
+            c.drawPath(path, p)
+            p.strokeWidth = w
+        }
 
         when (kind) {
-            Ic.DIALED -> {          // arrow pointing up-right: a call I made
-                line(6f, 18f, 18f, 6f); line(9f, 6f, 18f, 6f); line(18f, 6f, 18f, 15f)
+            // DECISION (owner icons, copied from the owner's reference): the three call-type icons are a handset with a
+            // small arrow. The arrow points out for a call I made and in for a call I received. A missed call is a
+            // hung-up handset (a flat arch) with an arrow above it.
+            Ic.DIALED -> {
+                handset()
+                line(14f, 10f, 20f, 4f); line(14f, 4f, 20f, 4f); line(20f, 4f, 20f, 10f)
             }
-            Ic.RECEIVED -> {        // arrow pointing down-left: a call I received
-                line(18f, 6f, 6f, 18f); line(15f, 18f, 6f, 18f); line(6f, 18f, 6f, 9f)
+            Ic.RECEIVED -> {
+                handset()
+                line(20f, 4f, 14f, 10f); line(14f, 5f, 14f, 10f); line(14f, 10f, 19f, 10f)
             }
-            Ic.MISSED -> {          // received arrow with a small cross
-                line(16f, 8f, 6f, 18f); line(13f, 18f, 6f, 18f); line(6f, 18f, 6f, 11f)
-                line(14f, 4f, 19f, 9f); line(19f, 4f, 14f, 9f)
+            Ic.MISSED -> {
+                p.strokeWidth = 3f
+                val arch = Path()
+                arch.moveTo(3.5f, 19f); arch.cubicTo(6f, 13.5f, 18f, 13.5f, 20.5f, 19f)
+                c.drawPath(arch, p)
+                p.strokeWidth = 2f
+                line(16f, 10f, 8f, 3.5f); line(8f, 3.5f, 8f, 8.5f); line(8f, 3.5f, 13f, 3.5f)
             }
             Ic.REJECTED -> {        // "blocked" circle with a bar: a call I declined
                 c.drawCircle(12f, 12f, 8f, p); line(6.5f, 6.5f, 17.5f, 17.5f)
@@ -178,5 +196,46 @@ class IconDrawable(
     override fun setAlpha(alpha: Int) { alphaValue = alpha }
     override fun setColorFilter(colorFilter: ColorFilter?) { p.colorFilter = colorFilter }
     @Suppress("OVERRIDE_DEPRECATION")
+    override fun getOpacity(): Int = PixelFormat.TRANSLUCENT
+}
+
+
+/**
+ * DECISION (owner icon): the SIM badge. A small card with its top-right corner cut off, filled with that SIM's colour,
+ * and the slot number (1 or 2) in white. It is used on Recent rows and on Contacts rows instead of the words "SIM 1"
+ * and "SIM 2".
+ */
+class SimBadgeDrawable(private val slot: Int, color: Int) : Drawable() {
+    private val fill = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val number = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val card = Path()
+
+    init {
+        fill.color = color
+        number.color = Color.WHITE
+        number.typeface = android.graphics.Typeface.DEFAULT_BOLD
+        number.textAlign = Paint.Align.CENTER
+    }
+
+    override fun draw(c: Canvas) {
+        val b = bounds
+        val w = b.width().toFloat()
+        val h = b.height().toFloat()
+        if (w <= 0f || h <= 0f) return
+        card.reset()
+        card.moveTo(b.left.toFloat(), b.top.toFloat())
+        card.lineTo(b.left + w * 0.6f, b.top.toFloat())
+        card.lineTo(b.left + w, b.top + h * 0.3f)           // the cut corner
+        card.lineTo(b.left + w, b.top + h)
+        card.lineTo(b.left.toFloat(), b.top + h)
+        card.close()
+        fill.pathEffect = android.graphics.CornerPathEffect(w * 0.14f)
+        c.drawPath(card, fill)
+        number.textSize = h * 0.62f
+        c.drawText(slot.toString(), b.left + w / 2f, b.top + h * 0.76f, number)
+    }
+
+    override fun setAlpha(alpha: Int) { fill.alpha = alpha }
+    override fun setColorFilter(colorFilter: ColorFilter?) { fill.colorFilter = colorFilter }
     override fun getOpacity(): Int = PixelFormat.TRANSLUCENT
 }

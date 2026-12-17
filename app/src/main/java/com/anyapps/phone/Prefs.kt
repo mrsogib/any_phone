@@ -31,7 +31,8 @@ object RecentTab {
     const val RECEIVED = 3     // calls I received
     const val MISSED = 4
     const val REJECTED = 5     // calls I declined
-    val ids = listOf(ALL, DIALED, CONNECTED, RECEIVED, MISSED, REJECTED)
+    // DECISION: "Connected" was merged into "Dialed" (owner request): Dialed is every call I made, answered or not.
+    val ids = listOf(ALL, DIALED, RECEIVED, MISSED, REJECTED)
     val names = mapOf(ALL to "All", DIALED to "Dialed", CONNECTED to "Connected", RECEIVED to "Received", MISSED to "Missed", REJECTED to "Rejected")
 }
 
@@ -110,7 +111,9 @@ object Prefs {
 
     // ---- calling ------------------------------------------------------------------------------
     /** [OWNER] One of SimMode. */
-    var simMode by IntP("sim_mode", SimMode.DEFAULT)
+    // DECISION: the "SIM for calls" setting was removed (owner request). The dial pad now has a button per SIM, so
+    // calls from lists always use the default SIM, and Default SIM in Settings is the one choice that is left.
+    val simMode: Int get() = SimMode.DEFAULT
     /** [OWNER] 0 = SIM 1, 1 = SIM 2 - the "default SIM" for SimMode.DEFAULT. */
     var defaultSlot by IntP("default_slot", 0)
     // DECISION: each SIM's colour, as an index into SimColors.palette. Defaults: SIM 1 green, SIM 2 blue.
@@ -123,6 +126,10 @@ object Prefs {
     var blockPrivate by BoolP("block_private", false)      // hidden / private numbers
     var blockUnknown by BoolP("block_unknown", false)      // numbers that are not in the contacts
     var blockShowRecent by BoolP("block_show_recent", true)
+    // DECISION: groups live only inside AnyPhone (owner request): a JSON object of group name -> contact ids.
+    var groupsRaw by StrP("groups_json", "")
+    // DECISION: SIMs the owner was already asked about (a new or swapped SIM is asked about once, never nagged).
+    var simAsked by StrP("sim_asked", "")
     var blockedRaw by StrP("blocked_numbers", "")          // one number per line, as typed
     /** [OWNER] When the phone is unlocked: false = banner only, true = full call screen (needs "display over other apps"). */
     var incomingFull by BoolP("incoming_full", false)

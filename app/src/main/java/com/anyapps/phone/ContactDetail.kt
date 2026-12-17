@@ -55,6 +55,12 @@ class ContactDetailActivity : Activity() {
         body.addView(initial, LinearLayout.LayoutParams(MP, WP))
         val source = tv("Saved in: " + p.accountName.ifBlank { "Phone" }, 13f, Pal.dim)
         body.addView(source, LinearLayout.LayoutParams(MP, WP).apply { topMargin = dp(8) })
+        // DECISION: the favourite mark and the groups are shown on the detail page (Recent rows do not show them).
+        val extra = ArrayList<String>()
+        if (p.starred) extra.add("\u2605 Favourite")
+        val inGroups = Groups.namesFor(p.contactId)
+        if (inGroups.isNotEmpty()) extra.add("Groups: " + inGroups.joinToString(", "))
+        if (extra.isNotEmpty()) body.addView(tv(extra.joinToString("\n"), 14f, Pal.dim), LinearLayout.LayoutParams(MP, WP).apply { topMargin = dp(4) })
         for (n in p.numbers) {
             val row = tv(n.value, 18f, Pal.text)
             row.setPadding(0, dp(14), 0, dp(14))

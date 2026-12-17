@@ -28,8 +28,8 @@ object Backup {
 
     // ---- backup -------------------------------------------------------------------------------
 
-    /** Writes contacts.vcf (every source) and calls.json. Returns a message to show. */
-    fun backup(ctx: Context): String {
+    /** Writes contacts.vcf with every contact source. Returns a message to show. */
+    fun backupContacts(ctx: Context): String {
         val dir = folder(ctx)
         val people = ContactsRepo.all          // DECISION: all sources, including ones hidden from the list
         val vcf = StringBuilder()
@@ -44,54 +44,101 @@ object Backup {
             vcf.append("END:VCARD\r\n")
         }
         File(dir, VCF).writeText(vcf.toString())
+        return "Saved ${people.size} contacts in ${dir.path}"
+    }
 
+    /**
+     * DECISION: a readable time, yyyyMMddiHHmmss, where i is the weekday from 1 to 7 with Monday = 1 (owner request).
+     * Example: 202612152195800 is Tuesday 15 December 2026, 19:58:00 (the digit after 20261215 is 2 = Tuesday).
+     */
+    private fun stamp(ms: Long): String {
+        val cal = java.util.Calendar.getInstance()
+        cal.timeInMillis = ms
+        val weekday = (cal.get(java.util.Calendar.DAY_OF_WEEK) + 5) % 7 + 1      // Sunday 1 -> 7, Monday 2 -> 1
+        val day = java.text.SimpleDateFormat("yyyyMMdd", java.util.Locale.US).format(java.util.Date(ms))
+        val time = java.text.SimpleDateFormat("HHmmss", java.util.Locale.US).format(java.util.Date(ms))
+        return day + weekday + time
+    }
+
+    /** The exact time back from a stamp, or 0 when it cannot be read. */
+    private fun parseStamp(s: String): Long {
+        if (s.length != 15) return 0L
+        return try {
+            java.text.SimpleDateFormat("yyyyMMddHHmmss", java.util.Locale.US).parse(s.substring(0, 8) + s.substring(9))?.time ?: 0L
+        } catch (e: Exception) {
+            0L
+        }
+    }
+
+    private fun kindName(type: Int): String = when (type) {
+        CallLog.Calls.OUTGOING_TYPE -> "dialed"
+        CallLog.Calls.INCOMING_TYPE -> "received"
+        CallLog.Calls.MISSED_TYPE -> "missed"
+        CallLog.Calls.REJECTED_TYPE -> "rejected"
+        else -> "other"
+    }
+
+    /**
+     * Writes calls.json with the whole call history. Each call has a readable time ("when"), its kind, the other number,
+     * the duration in seconds, and "sim": the owner's own number for the SIM that carried the call (typed, read from the
+     * phone, or saved from when that SIM was last seen). The exact time in milliseconds ("date") stays in, so a
+     * restore can tell calls apart to the second.
+     */
+    fun backupCalls(ctx: Context): String {
+        val dir = folder(ctx)
         val calls = JSONArray()
         try {
+            val sims = Sims.snapshot(ctx)
             ctx.contentResolver.query(
                 CallLog.Calls.CONTENT_URI,
-                arrayOf(CallLog.Calls.NUMBER, CallLog.Calls.TYPE, CallLog.Calls.DATE, CallLog.Calls.DURATION, CallLog.Calls.CACHED_NAME),
+                arrayOf(CallLog.Calls.NUMBER, CallLog.Calls.TYPE, CallLog.Calls.DATE, CallLog.Calls.DURATION, CallLog.Calls.CACHED_NAME,
+                    CallLog.Calls.PHONE_ACCOUNT_ID, CallLog.Calls.PHONE_ACCOUNT_COMPONENT_NAME),
                 null, null, "${CallLog.Calls.DATE} ASC"
             )?.use { c ->
                 while (c.moveToNext()) {
+                    val ms = c.getLong(2)
                     calls.put(
                         JSONObject()
+                            .put("when", stamp(ms))
+                            .put("kind", kindName(c.getInt(1)))
                             .put("number", c.getString(0) ?: "")
-                            .put("type", c.getInt(1))
-                            .put("date", c.getLong(2))
-                            .put("duration", c.getLong(3))
                             .put("name", c.getString(4) ?: "")
+                            .put("duration", c.getLong(3))
+                            .put("sim", sims.numberFor(c.getString(5) ?: "", c.getString(6) ?: ""))
+                            .put("date", ms)
+                            .put("type", c.getInt(1))
                     )
                 }
             }
         } catch (e: SecurityException) {
             return "Allow call log permission first"
         }
-        File(dir, JSON).writeText(JSONObject().put("version", 1).put("calls", calls).toString())
-        return "Saved ${people.size} contacts and ${calls.length()} calls in ${dir.path}"
+        File(dir, JSON).writeText(JSONObject().put("version", 2).put("calls", calls).toString())
+        return "Saved ${calls.length()} calls in ${dir.path}"
     }
 
     // ---- restore (merge) ----------------------------------------------------------------------
 
     /**
-     * DECISION: restore only ADDS what is missing. A contact is skipped when any of its numbers is already on the
-     * phone (01XXXXXXXXX and +8801XXXXXXXXX count as the same). A call is skipped when the same number, time and
-     * type is already in the call log. New contacts are saved on the phone itself (no account).
+     * DECISION: contacts and call history are restored separately (owner request), and restore only ADDS what is missing.
+     * A contact is skipped when any of its numbers is already on the phone (01XXXXXXXXX and +8801XXXXXXXXX count as the
+     * same). A call is skipped when the same number, time and type is already in the call log. New contacts are saved on
+     * the phone itself (no account).
      */
-    fun restore(ctx: Context): String {
+    fun restoreContactsFile(ctx: Context): String {
         val dir = folder(ctx)
-        val vcf = File(dir, VCF)
-        val json = File(dir, JSON)
-        if (!vcf.exists() && !json.exists()) return "No backup found in ${dir.path}"
-        var added = 0
-        var skipped = 0
-        if (vcf.exists()) {
-            val r = restoreContacts(ctx, vcf.readText())
-            added = r.first
-            skipped = r.second
-        }
-        val calls = if (json.exists()) restoreCalls(ctx, json.readText()) else 0
+        val f = File(dir, VCF)
+        if (!f.exists()) return "No contacts.vcf found in ${dir.path}"
+        val r = restoreContacts(ctx, f.readText())
         ContactsRepo.reload(ctx) { }
-        return "Restored $added new contacts ($skipped were already there) and $calls calls"
+        return "Restored ${r.first} new contacts (${r.second} were already there)"
+    }
+
+    fun restoreCallsFile(ctx: Context): String {
+        val dir = folder(ctx)
+        val f = File(dir, JSON)
+        if (!f.exists()) return "No calls.json found in ${dir.path}"
+        return "Restored ${restoreCalls(ctx, f.readText())} calls"
     }
 
     private class Card {
@@ -199,12 +246,13 @@ object Backup {
         var added = 0
         for (i in 0 until arr.length()) {
             val o = arr.getJSONObject(i)
-            val key = "${matchKey(o.optString("number"))}|${o.optLong("date")}|${o.optInt("type")}"
+            val whenMs = o.optLong("date", 0L).takeIf { it > 0L } ?: parseStamp(o.optString("when"))
+            val key = "${matchKey(o.optString("number"))}|$whenMs|${o.optInt("type")}"
             if (key in have) continue
             val v = ContentValues()
             v.put(CallLog.Calls.NUMBER, o.optString("number"))
             v.put(CallLog.Calls.TYPE, o.optInt("type"))
-            v.put(CallLog.Calls.DATE, o.optLong("date"))
+            v.put(CallLog.Calls.DATE, whenMs)
             v.put(CallLog.Calls.DURATION, o.optLong("duration"))
             o.optString("name").takeIf { it.isNotBlank() }?.let { v.put(CallLog.Calls.CACHED_NAME, it) }
             v.put(CallLog.Calls.NEW, 0)

@@ -172,11 +172,37 @@ object Sims {
         Prefs.simRegistry = reg.toString()
     }
 
+    /**
+     * DECISION: a SIM that is new in the phone (a swap or a change) and whose own number could not be read is asked about
+     * once. Reading the number from the phone is always tried first; this list only holds the SIMs where that failed.
+     */
+    fun needNumber(ctx: Context): List<Entry> {
+        record(ctx)
+        val asked = Prefs.simAsked.split(",").toSet()
+        return entries(ctx).filter { it.active && it.number.isBlank() && it.key !in asked }
+    }
+
+    fun markAsked(keys: List<String>) {
+        Prefs.simAsked = (Prefs.simAsked.split(",").filter { it.isNotBlank() } + keys).distinct().joinToString(",")
+    }
+
     /** A frozen view used while building a long list, so SIMs are looked up once, not once per row. */
     // DECISION: while a SIM is inserted, its row shows SIM 1 or SIM 2. When it is not inserted, the row shows
     // the SIM's own number (saved when it was seen, or typed by the owner). Why: the owner asked for this, and a
     // removed SIM's number is more useful than a generic label.
     class Snapshot(private val active: List<Slot>, private val reg: JSONObject) {
+        /** The owner's own number for the SIM that carried a call: typed, else read from the phone, else saved earlier. */
+        fun numberFor(accountId: String, component: String): String {
+            if (accountId.isBlank()) return ""
+            val key = keyOf(component, accountId)
+            val e = reg.optJSONObject(key)
+            val typed = e?.optString("user").orEmpty()
+            if (typed.isNotBlank()) return typed
+            val live = active.firstOrNull { it.key == key }
+            if (live != null && live.number.isNotBlank()) return live.number
+            return e?.optString("auto").orEmpty()
+        }
+
         fun label(accountId: String, component: String): String {
             if (accountId.isBlank()) return ""
             val key = keyOf(component, accountId)

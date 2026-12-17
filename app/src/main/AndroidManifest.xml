@@ -135,5 +135,8 @@
         <activity
             android:name=".BlockedActivity"
             android:exported="false" />
+        <activity
+            android:name=".GroupsActivity"
+            android:exported="false" />
     </application>
 </manifest>

@@ -152,7 +152,7 @@ class RecordService : Service() {
         val n = (if (Build.VERSION.SDK_INT >= 26) Notification.Builder(this, CallRecorder.CH) else Notification.Builder(this))
             .setSmallIcon(R.drawable.ic_call)
             .setContentTitle("Recording call")
-            .setContentText("AnyPhone is recording this call")
+            .setContentText("Any Phone is recording this call")
             .setOngoing(true)
             .build()
         if (Build.VERSION.SDK_INT >= 29) {

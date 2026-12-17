@@ -200,12 +200,6 @@ class SettingsActivity : BaseActivity() {
         }
 
         section("CALLING")
-        row("SIM for calls", SimMode.names[Prefs.simMode.coerceIn(0, 3)]) {
-            Dialogs.choose(this, "SIM for calls", SimMode.names, Prefs.simMode.coerceIn(0, 3)) {
-                Prefs.simMode = it
-                render()
-            }
-        }
         row("Default SIM", "SIM ${Prefs.defaultSlot + 1}") {
             Dialogs.choose(this, "Default SIM", listOf("SIM 1", "SIM 2"), Prefs.defaultSlot.coerceIn(0, 1)) {
                 Prefs.defaultSlot = it
@@ -234,6 +228,9 @@ class SettingsActivity : BaseActivity() {
         switchRow("Format number as I type", "Groups digits the way your country does", { Prefs.formatTyping }, { Prefs.formatTyping = it })
 
         section("CONTACTS")
+        row("Groups", "Make groups and choose who is in them") {
+            startActivity(Intent(this, GroupsActivity::class.java))
+        }
         row("Contact sources", "Choose which sources show their contacts") {
             Dialogs.sources(this) { }
         }
@@ -279,24 +276,28 @@ class SettingsActivity : BaseActivity() {
         }
 
         section("BACKUP AND RESTORE")
-        row("Back up contacts and call history", "Saves contacts.vcf (every source) and calls.json in AnyApps/AnyPhone") {
-            toast("Backing up...")
-            Thread {
-                val msg = Backup.backup(this@SettingsActivity)
-                runOnUiThread { toast(msg) }
-            }.start()
+        // DECISION: four separate actions (owner request): contacts and call history are each backed up and restored on
+        // their own. Files go straight into AnyApps/AnyPhone; restore only adds what is missing.
+        row("Back up contacts", "Saves contacts.vcf (every source) in AnyApps/AnyPhone") {
+            toast("Backing up contacts...")
+            Thread { val msg = Backup.backupContacts(this@SettingsActivity); runOnUiThread { toast(msg) } }.start()
         }
-        row("Restore from backup", "Adds what is missing. Nothing on the phone is removed or overwritten") {
-            toast("Restoring...")
-            Thread {
-                val msg = Backup.restore(this@SettingsActivity)
-                runOnUiThread { toast(msg) }
-            }.start()
+        row("Back up call history", "Saves calls.json in AnyApps/AnyPhone") {
+            toast("Backing up call history...")
+            Thread { val msg = Backup.backupCalls(this@SettingsActivity); runOnUiThread { toast(msg) } }.start()
+        }
+        row("Restore contacts", "Adds the contacts that are missing. Nothing is removed or overwritten") {
+            toast("Restoring contacts...")
+            Thread { val msg = Backup.restoreContactsFile(this@SettingsActivity); runOnUiThread { toast(msg) } }.start()
+        }
+        row("Restore call history", "Adds the calls that are missing. Nothing is removed or overwritten") {
+            toast("Restoring call history...")
+            Thread { val msg = Backup.restoreCallsFile(this@SettingsActivity); runOnUiThread { toast(msg) } }.start()
         }
 
         section("ABOUT")
         val about = tv(
-            "AnyPhone ${versionName()}\n[OWNER] = decided by the owner, [COMMON] = normal phone-app behaviour.\n" +
+            "Any Phone ${versionName()}\n[OWNER] = decided by the owner, [COMMON] = normal phone-app behaviour.\n" +
                 "Run tools/list-tags.sh in the project to list every tagged item.",
             13f, Pal.dim
         )

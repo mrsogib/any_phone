@@ -86,20 +86,6 @@ fun pressBg(): StateListDrawable {
     return d
 }
 
-// DECISION: the short source name shown next to a contact (owner request): WhatsApp, IMO, Viber, Telegram,
-// Google. Anything else shows the account name as stored. Phone-only contacts show nothing.
-fun sourceShort(account: String, accountName: String): String {
-    val a = account.lowercase()
-    return when {
-        a.contains("whatsapp") -> "WhatsApp"
-        a.contains("imo") -> "IMO"
-        a.contains("viber") -> "Viber"
-        a.contains("telegram") -> "Telegram"
-        a.contains("google") -> "Google"
-        else -> accountName
-    }
-}
-
 // DECISION: the avatar circle shows the first name's initial only (owner request). Works for Bangla letters too.
 fun initialsOf(name: String): String {
     val parts = name.trim().split(" ").filter { it.isNotEmpty() }
@@ -392,7 +378,7 @@ class PersonRow(ctx: Context, private val act: RowActions) : SwipeRow(ctx) {
     var person: Person? = null
     private val av = AvatarView(ctx, 44)
     private val col = LinearLayout(ctx)
-    private val name = ctx.tv("", 17f, Pal.text, true)
+    private val name = ctx.tv("", 17f, Pal.text)   // DECISION: thin (not bold) row text, owner request
     private val num = ctx.tv("", 14f, Pal.dim)
     private val src = ctx.tv("", 12f, Pal.dim)
 
@@ -417,10 +403,24 @@ class PersonRow(ctx: Context, private val act: RowActions) : SwipeRow(ctx) {
         person = p
         resetSwipe()
         av.bind(p.name, p.contactId)
-        name.text = p.name + sourceShort(p.account, p.accountName).let { if (it.isEmpty()) "" else "  \u00B7  $it" }
+        // DECISION: a favourite shows a star after its name (owner request); the source is shown only on the right.
+        name.text = p.name + (if (p.starred) "  \u2605" else "")
         val extra = if (p.numbers.size > 1) "  +${p.numbers.size - 1}" else ""
         num.text = p.primaryNumber + extra
-        src.text = p.source
+        // DECISION: the tag for SIM 1 and SIM 2 is the SIM badge icon, the same as on Recent rows. Other sources keep a text tag.
+        val simSlot = when (p.source) { "SIM 1" -> 1; "SIM 2" -> 2; else -> 0 }
+        if (simSlot > 0) {
+            src.text = ""
+            src.background = null
+            src.setCompoundDrawables(simBadge(context, simSlot), null, null, null)
+        } else {
+            src.text = p.source
+            src.background = context.pillBg(Pal.chip, 10)
+            src.setCompoundDrawables(null, null, null, null)
+        }
+        // DECISION: group names go on the number line (Recent rows have no group or favourite marks).
+        val groupNames = Groups.namesFor(p.contactId)
+        if (groupNames.isNotEmpty()) num.text = num.text.toString() + "  \u00B7  " + groupNames.joinToString(", ")
         body.setBackgroundColor(Pal.bg)
     }
 
@@ -446,7 +446,7 @@ class RecentRow(ctx: Context, private val act: RowActions) : SwipeRow(ctx) {
     var row: CallRow? = null
     private val av = AvatarView(ctx, 44)
     private val col = LinearLayout(ctx)
-    private val name = ctx.tv("", 17f, Pal.text, true)
+    private val name = ctx.tv("", 17f, Pal.text)   // DECISION: thin (not bold) row text, owner request
     private val num = ctx.tv("", 14f, Pal.dim)
     private val right = LinearLayout(ctx)
     private val time = ctx.tv("", 13f, Pal.dim)
@@ -488,9 +488,14 @@ class RecentRow(ctx: Context, private val act: RowActions) : SwipeRow(ctx) {
         num.text = r.numberShown
         time.text = Fmt.time(r.date)
         legs.removeAllViews()   // [OWNER] per-call times are shown on the detail screen, not in the list
-        sim.text = (if (r.blocked) "Blocked  " else "") + r.sim   // [OWNER] the mark that tells blocked calls apart
-        // DECISION: the SIM label uses the colour chosen for that SIM in Settings, so SIM 1 and SIM 2 are easy to tell apart.
-        sim.setTextColor(if (r.blocked) 0xFFD64545.toInt() else when (r.sim) { "SIM 1" -> SimColors.forSlot(0); "SIM 2" -> SimColors.forSlot(1); else -> Pal.dim })
+        // DECISION: the SIM is the badge icon (SIM 1 or SIM 2, in that SIM's colour). A SIM that is no longer in the
+        // phone shows its full number as text. A blocked call also shows a red "Blocked" mark.
+        val slot = when (r.sim) { "SIM 1" -> 1; "SIM 2" -> 2; else -> 0 }
+        val mark = if (r.blocked) "Blocked" else ""
+        sim.text = if (slot > 0) mark else listOf(mark, r.sim).filter { it.isNotEmpty() }.joinToString("  ")
+        sim.setCompoundDrawables(if (slot > 0) simBadge(context, slot) else null, null, null, null)
+        sim.compoundDrawablePadding = context.dp(4)
+        sim.setTextColor(if (r.blocked) 0xFFD64545.toInt() else Pal.dim)
         sim.visibility = if (r.sim.isEmpty()) GONE else VISIBLE
         body.setBackgroundColor(if (selected) Pal.sel else Pal.bg)
     }
@@ -608,7 +613,7 @@ class LetterBar(ctx: Context, private val onPick: (Char) -> Unit) : LinearLayout
     private fun relayout() {
         val avail = height
         if (avail <= 0 || letters.isEmpty()) return
-        val cell = appCtx.dp(15)
+        val cell = appCtx.dp(12)        // DECISION: a tight column: 12 dp per letter
         val need = letters.size * cell
         if (need <= avail * 3 / 4) {
             setPadding(0, avail / 4, 0, 0)                       // compact: leave the top quarter empty
@@ -632,6 +637,55 @@ class LetterBar(ctx: Context, private val onPick: (Char) -> Unit) : LinearLayout
     }
 }
 
+/**
+ * DECISION (owner design): a round call button. Picture a square inside the circle. The handset icon fills it, with its
+ * two ends touching two corners (top-left and bottom-right), and the SIM number sits in the fourth corner (top-right).
+ * The exact-call button on the right has no number. The three buttons share this shape and differ only by colour.
+ */
+class CallCircle(ctx: Context, private val fillColor: Int, private val label: String) : View(ctx) {
+    private val fill = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG)
+    private val numberPaint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG)
+    private val handset = ctx.getDrawable(R.drawable.ic_call)?.mutate()
+
+    init {
+        isClickable = true
+        numberPaint.color = android.graphics.Color.WHITE
+        numberPaint.typeface = android.graphics.Typeface.DEFAULT_BOLD
+        numberPaint.textAlign = android.graphics.Paint.Align.CENTER
+        handset?.setTint(android.graphics.Color.WHITE)
+    }
+
+    override fun drawableStateChanged() {
+        super.drawableStateChanged()
+        invalidate()
+    }
+
+    override fun onDraw(canvas: android.graphics.Canvas) {
+        val w = width.toFloat()
+        val h = height.toFloat()
+        val size = minOf(w, h)
+        fill.color = fillColor
+        fill.alpha = if (isPressed) 190 else 255
+        canvas.drawCircle(w / 2, h / 2, size / 2, fill)
+        val side = size * 0.66f                      // the inner square: big, so the handset is easy to see
+        val left = (w - side) / 2
+        val top = (h - side) / 2
+        handset?.setBounds(left.toInt(), top.toInt(), (left + side).toInt(), (top + side).toInt())
+        handset?.draw(canvas)
+        if (label.isNotEmpty()) {
+            numberPaint.textSize = side * 0.5f
+            canvas.drawText(label, left + side * 0.88f, top + numberPaint.textSize * 0.8f, numberPaint)
+        }
+    }
+}
+
+/** The SIM badge sized for a row: a small card with the slot number, in that SIM's colour. */
+fun simBadge(ctx: Context, slot: Int): android.graphics.drawable.Drawable {
+    val d = SimBadgeDrawable(slot, SimColors.forSlot(slot - 1))
+    d.setBounds(0, 0, ctx.dp(15), ctx.dp(19))
+    return d
+}
+
 // ---------------------------------------------------------------------------------------------
 // Keypad grid (shared by the main keypad and the in-call keypad)
 // ---------------------------------------------------------------------------------------------
@@ -652,22 +706,27 @@ fun Context.keyGrid(rowHeightDp: Int, onKey: (View, String) -> Unit): LinearLayo
     )
     val grid = LinearLayout(this)
     grid.orientation = LinearLayout.VERTICAL
+    // DECISION: thin divider lines between the keys (owner request), and larger key text so it can be read at a glance.
+    grid.addView(View(this).apply { setBackgroundColor(Pal.line) }, LinearLayout.LayoutParams(MP, 1))
     for (r in rows) {
         val line = LinearLayout(this)
         line.orientation = LinearLayout.HORIZONTAL
-        for ((d, letters, bangla) in r) {
+        for ((index, key) in r.withIndex()) {
+            val (d, letters, bangla) = key
             val cell = LinearLayout(this)
             cell.orientation = LinearLayout.VERTICAL
             cell.gravity = Gravity.CENTER
             cell.background = pressBg()
-            cell.addView(tv(d, 26f, Pal.text), LinearLayout.LayoutParams(WP, WP))
-            if (letters.isNotEmpty()) cell.addView(tv(letters, 9f, Pal.dim), LinearLayout.LayoutParams(WP, WP))
-            if (bangla.isNotEmpty()) cell.addView(tv(bangla, 9f, Pal.dim), LinearLayout.LayoutParams(WP, WP))
+            cell.addView(tv(d, 30f, Pal.text), LinearLayout.LayoutParams(WP, WP))
+            if (letters.isNotEmpty()) cell.addView(tv(letters, 12f, Pal.dim), LinearLayout.LayoutParams(WP, WP))
+            if (bangla.isNotEmpty()) cell.addView(tv(bangla, 12f, Pal.dim), LinearLayout.LayoutParams(WP, WP))
             cell.setOnClickListener { onKey(it, d) }
             if (d == "0") cell.setOnLongClickListener { onKey(it, "+"); true }
             line.addView(cell, LinearLayout.LayoutParams(0, dp(rowHeightDp), 1f))
+            if (index < r.size - 1) line.addView(View(this).apply { setBackgroundColor(Pal.line) }, LinearLayout.LayoutParams(1, dp(rowHeightDp)))
         }
         grid.addView(line, LinearLayout.LayoutParams(MP, WP))
+        grid.addView(View(this).apply { setBackgroundColor(Pal.line) }, LinearLayout.LayoutParams(MP, 1))
     }
     return grid
 }

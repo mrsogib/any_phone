@@ -159,7 +159,7 @@ class InCallActivity : BaseActivity() {
         digitsTv.gravity = Gravity.CENTER
         digitsTv.maxLines = 1
         keypadBox.addView(digitsTv, LinearLayout.LayoutParams(MP, WP))
-        keypadBox.addView(keyGrid(54) { _, k -> sendDigit(k) }, LinearLayout.LayoutParams(MP, WP))
+        keypadBox.addView(keyGrid(66) { _, k -> sendDigit(k) }, LinearLayout.LayoutParams(MP, WP))
         root.addView(keypadBox, LinearLayout.LayoutParams(MP, WP))
 
         // incoming: decline / answer

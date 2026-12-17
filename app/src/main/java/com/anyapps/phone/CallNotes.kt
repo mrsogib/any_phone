@@ -26,6 +26,19 @@ object CallNotes {
         JSONArray()
     }
 
+    class Entry(val number: String, val whenMs: Long, val text: String)
+
+    /** Every saved note whose number is one of [keys] (in matchKey form), newest first. */
+    fun entriesFor(keys: Set<String>): List<Entry> {
+        val a = load()
+        val out = ArrayList<Entry>()
+        for (i in 0 until a.length()) {
+            val o = a.optJSONObject(i) ?: continue
+            if (matchKey(o.optString("n")) in keys) out.add(Entry(o.optString("n"), o.optLong("t"), o.optString("x")))
+        }
+        return out.sortedByDescending { it.whenMs }
+    }
+
     /** The note for a call, or "" when there is none. */
     fun find(number: String, whenMs: Long): String {
         val a = load()
@@ -57,5 +70,6 @@ object CallNotes {
             out.put(o)
         }
         Prefs.notesJson = out.toString()
+        NoteFiles.update(App.instance, number)    // DECISION: the contact's notes file is rewritten each time a note is saved
     }
 }

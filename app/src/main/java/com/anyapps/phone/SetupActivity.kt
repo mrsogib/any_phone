@@ -72,7 +72,7 @@ object Setup {
             return
         }
         // The role request is not offered here: open the system "Default apps" page instead, so the user can still choose.
-        android.widget.Toast.makeText(act, "If blocked: Settings > Apps > AnyPhone > ⋮ > Allow restricted settings, then try again", android.widget.Toast.LENGTH_LONG).show()
+        android.widget.Toast.makeText(act, "If blocked: Settings > Apps > Any Phone > ⋮ > Allow restricted settings, then try again", android.widget.Toast.LENGTH_LONG).show()
         act.startActivity(android.content.Intent(android.provider.Settings.ACTION_MANAGE_DEFAULT_APPS_SETTINGS))
     }
 
@@ -99,7 +99,7 @@ class SetupActivity : BaseActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         steps = listOf(
-            Step("Default phone app", "Lets AnyPhone show incoming and ongoing calls. If Android blocks it, see the note above.", false,
+            Step("Default phone app", "Lets Any Phone show incoming and ongoing calls. If Android blocks it, see the note above.", false,
                 { Setup.isDefaultDialer(this) }) {
                 Setup.requestDefaultDialer(this)
             },
@@ -116,7 +116,7 @@ class SetupActivity : BaseActivity() {
             },
             Step("Display over other apps", "Lets the call screen pop up directly while you use the phone. If Android blocks it, see the note above.", true,
                 { Setup.overlayOk(this) }) {
-                toast("If blocked: Settings > Apps > AnyPhone > ⋮ > Allow restricted settings, then try again")
+                toast("If blocked: Settings > Apps > Any Phone > ⋮ > Allow restricted settings, then try again")
                 openSettings(Settings.ACTION_MANAGE_OVERLAY_PERMISSION)
             },
             Step("Microphone (call recording)", "Needed only if you switch on automatic call recording.", true,
@@ -141,7 +141,7 @@ class SetupActivity : BaseActivity() {
         super.onActivityResult(requestCode, resultCode, data)
         // The user closed the phone-app dialog without choosing AnyPhone: say so, so the step does not look broken.
         if (requestCode == 7 && !Setup.isDefaultDialer(this)) {
-            toast("AnyPhone is not the default phone app yet. Choose AnyPhone in the list.")
+            toast("Any Phone is not the default phone app yet. Choose Any Phone in the list.")
         }
         render()
     }
@@ -176,8 +176,8 @@ class SetupActivity : BaseActivity() {
     private fun render() {
         box.removeAllViews()
         box.addView(tv("Setup", 28f, Pal.text, true))
-        val sub = tv("Because AnyPhone is installed from a file, a few things must be switched on by hand.\n\n" +
-            "If Android says \"App was denied access\" or \"Restricted setting\": open Settings > Apps > AnyPhone, " +
+        val sub = tv("Because Any Phone is installed from a file, a few things must be switched on by hand.\n\n" +
+            "If Android says \"App was denied access\" or \"Restricted setting\": open Settings > Apps > Any Phone, " +
             "tap the 3-dot menu (top right), choose \"Allow restricted settings\" and confirm. " +
             "Then come back here and tap Turn on again. This applies to the Default phone app and Display over other apps steps.", 14f, Pal.dim)
         box.addView(sub, LinearLayout.LayoutParams(MP, WP).apply { topMargin = dp(6); bottomMargin = dp(16) })
