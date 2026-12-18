@@ -102,7 +102,9 @@ class IconDrawable(
     private val kind: Ic,
     private val color: Int,
     private val slash: Boolean = false,
-    private val rot: Float = 0f
+    private val rot: Float = 0f,
+    /** Optical nudge of the handset (icon units, up and to the right). CallCircle sets its own centring and passes 0. */
+    private val handsetShift: Float = 1.3f
 ) : Drawable() {
 
     private val p = Paint(Paint.ANTI_ALIAS_FLAG)
@@ -201,7 +203,7 @@ class IconDrawable(
             // measured centred. (The shift happens before any rotation, so the hung-up handset is centred the same way.)
             Ic.PHONE -> {
                 fill()
-                c.translate(1.3f, -1.3f)
+                c.translate(handsetShift, -handsetShift)
                 c.drawPath(HANDSET, p)
                 stroke()
             }

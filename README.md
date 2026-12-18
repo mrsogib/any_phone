@@ -124,9 +124,9 @@ folder never loses a note.
   name, the phone's own storage once, each messaging app once. The phone's two internal names "Phone" and "Phone Account"
   are merged as "Phone". Sources with no contacts yet are listed too (shown as 0). A Google account is shown by its **account
   name only** (no "Gmail (...)"), with the number of contacts. **WhatsApp Business** is its own source, separate from WhatsApp.
-- **Letter bar:** only letters that have contacts, English first and Bangla after. ONE rule: it starts a quarter of the way down
-  and spreads down to close to the bottom, 14-26 dp per letter; with many letters the start moves up just enough to keep 14 dp
-  (never a jump between two layouts). No scroll bar on Contacts.
+- **Letter bar:** only letters that have contacts, English first and Bangla after. ONE rule: the group is anchored close to the
+  bottom of the list (just above the tab rows) and may reach up to one third of the screen height counted from the top; each
+  letter gets 14-30 dp. No scroll bar on Contacts.
 - **Unnamed contacts** ARE listed: the first number stands in for the name, on screen only, never saved. **Avatar:** first-name
   initial only; the thumbnail circle is 54 dp.
 - **Info page**, top to bottom: photo, name (★ if favourite, groups under it), **category - number** lines (tap to call),
@@ -273,7 +273,7 @@ with the reason.
 | `[ANDROID-LIMIT]` | An Android rule the app cannot change |
 | `DECISION:` | A choice made in the code, with the reason |
 
-To list every line with a tag: `sh tools/list-tags.sh owner`
+To list every tagged line, search the code for the tag text (for example `[OWNER]`) with any editor.
 
 ---
 
@@ -307,10 +307,13 @@ To list every line with a tag: `sh tools/list-tags.sh owner`
 A future developer must keep all of these. If one has to change, the owner must say so first.
 
 **Dial pad**
-1. The number box never raises the phone keyboard, and always shows a blinking, visible cursor.
-2. A divider line sits above the number box. Keys are short, and the digit, English letters and Bangla letters are evenly spaced.
+1. The number box never raises the phone keyboard, and always shows a blinking, visible cursor. (Do NOT make the box "not a text editor":
+   that hides the cursor. It works by giving the keyboard no input connection and input type none.)
+2. A divider line sits above the number box. Keys are 54 dp tall, and the number row is exactly as tall as a key row. On a key, the
+   English and the Bangla letters share one line, side by side, with a thin bar between.
 3. Call buttons: single SIM 58 dp; two SIMs 50 / 62 / 50 dp with wide gaps. The handset (taken from the app icon) and the SIM number
-   are centred together in the circle. The right "exact call" button is quiet (grey disc, grey handset).
+   are one group, with a diagonal gap between them, centred together in the circle. The right "exact call" button is quiet (grey
+   disc, grey handset) and its handset has the same size and place as on the SIM buttons.
 4. Back hides the dial pad KEYS but keeps the typed number AND the suggestion list on screen (over any tab). A second Back hides the
    list. The keypad button brings the pad back with the number intact. Switching tabs never clears them.
 5. Scrolling the suggestions up hides the keys. A tap on a suggestion puts its number in the box and brings the keys back.
@@ -321,7 +324,7 @@ A future developer must keep all of these. If one has to change, the owner must 
 **Lists**
 7. Long-press on the round picture OR the right fifth of a row selects (contacts and Recent). Long-press on the name copies the
    name, on the number copies the number. Thumbnails are 54 dp.
-8. The letter bar follows the single rule in section 5.
+8. The letter bar follows the single rule in section 5 (bottom-anchored, up to one third of the screen height).
 9. A contact with no name is listed with its number as the name (on screen only).
 
 **Icons**
@@ -339,5 +342,5 @@ A future developer must keep all of these. If one has to change, the owner must 
 15. Info page order: photo, name, "category - number", source, notes.
 
 **Project**
-16. Version numbers are never changed unless the owner says so. The README stays inside the zip. Every file explains WHAT, WHY, HOW in
+16. The project is 100% Kotlin: no shell scripts or other language files (the owner asked for this). Version numbers are never changed unless the owner says so. The README stays inside the zip. Every file explains WHAT, WHY, HOW in
     comments. The GitHub workflow uses current, non-deprecated action versions only.

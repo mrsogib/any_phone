@@ -663,26 +663,33 @@ class LetterBar(ctx: Context, private val onPick: (Char) -> Unit) : LinearLayout
         relayout()
     }
 
-    /** The one calculation of where the letters go. */
+    /**
+     * The one calculation of where the letters go.
+     * DECISION [OWNER]: the letters live in the LOWER part of the screen: they end close to the bottom of the list (just above the
+     * tab rows) and may reach up to one third of the screen's height, counted from the top of the screen. Inside that room
+     * each letter gets an equal share, 14 dp at least and 30 dp at most; the group is anchored to the bottom, so a few letters
+     * sit low and many letters fill the room upward.
+     */
     private fun relayout() {
         val avail = height
         if (avail <= 0 || letters.isEmpty()) return
         val n = letters.size
         val minCell = appCtx.dp(14)
-        val maxCell = appCtx.dp(26)
-        val bottom = appCtx.dp(12)                               // the column ends close to the bottom, not on it
-        // start a quarter down, but no lower than still leaves room for minCell per letter
-        var top = minOf(avail / 4, avail - bottom - n * minCell)
-        if (top < 0) top = 0
-        val cell = ((avail - top - bottom) / n).coerceIn(1, maxCell)
-        topPad = top
+        val maxCell = appCtx.dp(30)
+        val bottom = appCtx.dp(10)                               // the column ends close to, not on, the bottom edge
+        val loc = IntArray(2)
+        getLocationOnScreen(loc)
+        val limitTop = (appCtx.resources.displayMetrics.heightPixels / 3 - loc[1]).coerceIn(0, avail)   // the highest point allowed, in this view's own coordinates
+        val room = (avail - bottom - limitTop).coerceAtLeast(1)
+        val cell = (room / n).coerceIn(minCell, maxCell).let { if (it * n > avail - bottom) (avail - bottom) / n else it }
         contentH = cell * n
+        topPad = (avail - bottom - contentH).coerceAtLeast(0)
         for (i in 0 until childCount) {
             val lp = getChildAt(i).layoutParams as LinearLayout.LayoutParams
             if (lp.height != cell) { lp.height = cell; getChildAt(i).layoutParams = lp }
             (getChildAt(i) as? TextView)?.textSize = if (cell < appCtx.dp(13)) 9f else 11f
         }
-        if (paddingTop != top) setPadding(0, top, 0, 0)
+        if (paddingTop != topPad) setPadding(0, topPad, 0, 0)
     }
 
     override fun onTouchEvent(e: MotionEvent): Boolean {
@@ -700,11 +707,21 @@ class LetterBar(ctx: Context, private val onPick: (Char) -> Unit) : LinearLayout
  * two ends touching two corners (top-left and bottom-right), and the SIM number sits in the fourth corner (top-right).
  * The exact-call button on the right has no number. The three buttons share this shape and differ only by colour.
  */
-class CallCircle(ctx: Context, private val fillColor: Int, private val label: String, iconColor: Int = android.graphics.Color.WHITE) : View(ctx) {
+class CallCircle(
+    ctx: Context,
+    private val fillColor: Int,
+    private val label: String,
+    iconColor: Int = android.graphics.Color.WHITE,
+    /**
+     * [OWNER] The quiet "exact call" button has no number, but it must look like the SIM buttons: the same handset size at the same
+     * place. When set, the space a number would take is reserved (nothing is drawn there) so the handset lands exactly where it
+     * does on the SIM buttons.
+     */
+    private val reserveNumberSpace: Boolean = false
+) : View(ctx) {
     private val fill = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG)
     private val numberPaint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG)
-    // The handset of the app icon (see Icons.kt). Its outline is already nudged so it LOOKS centred in a circle.
-    private val handset = IconDrawable(Ic.PHONE, iconColor)
+    private val handset = IconDrawable(Ic.PHONE, iconColor, false, 0f, 0f)   // no built-in nudge: the group is centred below
 
     init {
         isClickable = true
@@ -718,6 +735,11 @@ class CallCircle(ctx: Context, private val fillColor: Int, private val label: St
         invalidate()
     }
 
+    /**
+     * DECISION [OWNER]: handset and SIM number form ONE group (a "holder"), and the group is centred in the circle. The number sits
+     * up and to the right of the handset with a clear gap between them (diagonally), not touching it. The group's bounding box is
+     * worked out from the real handset square and the measured number, then moved so the box centre is the circle centre.
+     */
     override fun onDraw(canvas: android.graphics.Canvas) {
         val w = width.toFloat()
         val h = height.toFloat()
@@ -725,18 +747,36 @@ class CallCircle(ctx: Context, private val fillColor: Int, private val label: St
         fill.color = fillColor
         fill.alpha = if (isPressed) 190 else 255
         canvas.drawCircle(w / 2, h / 2, size / 2, fill)
-        // DECISION (owner): the handset sits in the middle of the circle. For SIM 1 / SIM 2 the SIM number goes INSIDE the
-        // handset's empty top-right corner, so handset and number together are centred in the circle (before, the number
-        // stuck out of the corner and pulled the picture off-centre).
-        val side = size * 0.52f
-        val left = (w - side) / 2
-        val top = (h - side) / 2
-        handset.setBounds(left.toInt(), top.toInt(), (left + side).toInt(), (top + side).toInt())
+
+        val hasNumber = label.isNotEmpty() || reserveNumberSpace
+        val side = size * (if (hasNumber) 0.38f else 0.46f)            // handset square
+        if (!hasNumber) {
+            val l = (w - side) / 2
+            val t = (h - side) / 2
+            handset.setBounds(l.toInt(), t.toInt(), (l + side).toInt(), (t + side).toInt())
+            handset.draw(canvas)
+            return
+        }
+        numberPaint.textSize = size * 0.24f
+        val txt = if (label.isNotEmpty()) label else "1"
+        val tw = numberPaint.measureText(txt)
+        val th = numberPaint.descent() - numberPaint.ascent()
+        val gap = size * 0.05f                                          // the diagonal space between handset and number
+        // number box: its bottom-left corner is [gap] right of and [gap] above the handset's top-right corner
+        val numLeft = side + gap
+        val numTop = -gap - th
+        val boxL = 0f
+        val boxR = numLeft + tw
+        val boxT = numTop
+        val boxB = side
+        val dx = (w - (boxR - boxL)) / 2 - boxL                          // moves the group's box centre onto the circle centre
+        val dy = (h - (boxB - boxT)) / 2 - boxT
+        handset.setBounds(dx.toInt(), dy.toInt(), (dx + side).toInt(), (dy + side).toInt())
         handset.draw(canvas)
         if (label.isNotEmpty()) {
-            numberPaint.textSize = size * 0.27f
-            val cy = h / 2 - size * 0.09f
-            canvas.drawText(label, w / 2 + size * 0.12f, cy - (numberPaint.ascent() + numberPaint.descent()) / 2, numberPaint)
+            val cx = dx + numLeft + tw / 2
+            val baseline = dy + numTop - numberPaint.ascent()
+            canvas.drawText(label, cx, baseline, numberPaint)
         }
     }
 }
@@ -779,8 +819,7 @@ fun Context.keyGrid(rowHeightDp: Int, onKey: (View, String) -> Unit): LinearLayo
             cell.orientation = LinearLayout.VERTICAL
             cell.gravity = Gravity.CENTER
             cell.background = pressBg()
-            // DECISION [OWNER]: shorter keys, and the digit, the English letters and the Bangla letters sit the same small
-            // distance apart. Android adds invisible padding above and below text by default; it is switched off so the
+            // DECISION [OWNER]: shorter keys, and the digit and the letters line sit a small, fixed distance apart. Android adds invisible padding above and below text by default; it is switched off so the
             // gaps are exactly the 1 dp margin below, and therefore even.
             fun line(t: String, sp: Float, color: Int, top: Int): TextView {
                 val v = tv(t, sp, color)
@@ -788,9 +827,10 @@ fun Context.keyGrid(rowHeightDp: Int, onKey: (View, String) -> Unit): LinearLayo
                 cell.addView(v, LinearLayout.LayoutParams(WP, WP).apply { topMargin = dp(top) })
                 return v
             }
-            line(d, 30f, Pal.text, 0)
-            if (letters.isNotEmpty()) line(letters, 12f, Pal.dim, 1)
-            if (bangla.isNotEmpty()) line(bangla, 12f, Pal.dim, 1)
+            line(d, 28f, Pal.text, 0)
+            // [OWNER] the English and the Bangla letters share ONE line, side by side with a thin bar between, so a key needs less height
+            val both = listOf(letters, bangla).filter { it.isNotEmpty() }.joinToString("  |  ")
+            if (both.isNotEmpty()) line(both, 11f, Pal.dim, 1)
             cell.setOnClickListener { onKey(it, d) }
             if (d == "0") cell.setOnLongClickListener { onKey(it, "+"); true }
             line.addView(cell, LinearLayout.LayoutParams(0, dp(rowHeightDp), 1f))

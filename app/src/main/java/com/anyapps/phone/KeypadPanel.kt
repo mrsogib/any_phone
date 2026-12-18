@@ -33,17 +33,25 @@ import android.widget.LinearLayout
 import android.widget.ListView
 import android.widget.TextView
 
+/** Height of one key row, and of the number row above the keys (the owner wants them equal). */
+private const val KEY_ROW_DP = 54
+
 class KeypadPanel(private val act: Activity, private val actions: RowActions) : LinearLayout(act) {
 
     /** What has been typed so far. */
     var digits: String = ""
         private set
 
-    // [BUG FIXED] The number box must never raise the phone's keyboard (the dial pad is the keyboard). Saying "I am not a
-    // text editor" stops Android connecting a keyboard to it at all, also when the app is brought back from another app.
-    // Cursor, selection and the Paste button keep working: they do not need a keyboard.
+    // [BUG FIXED, twice] The number box must show a cursor AND never raise the phone's keyboard (the dial pad is the keyboard).
+    // First try: "I am not a text editor" (onCheckIsTextEditor = false) stopped the keyboard but ALSO switched the cursor off,
+    // because Android draws a cursor only in boxes that count as text editors. Now the box IS a text editor (cursor works) but it
+    // offers the keyboard no input connection and the input type "none", so the keyboard has nothing to attach to and stays
+    // away, also when the app comes back from another app. Selection and the Paste button do not need a keyboard.
     private val display = object : android.widget.EditText(act) {
-        override fun onCheckIsTextEditor(): Boolean = false
+        override fun onCreateInputConnection(outAttrs: android.view.inputmethod.EditorInfo): android.view.inputmethod.InputConnection? {
+            outAttrs.inputType = android.text.InputType.TYPE_NULL
+            return null
+        }
     }
     private var guard = false            // true while the code itself changes the text, so the text watcher ignores it
     private val EXACT_COLOR = 0xFF455A64.toInt()   // the exact-call button: a colour no SIM uses
@@ -108,7 +116,8 @@ class KeypadPanel(private val act: Activity, private val actions: RowActions) : 
         val numRow = LinearLayout(act)
         numRow.orientation = HORIZONTAL
         numRow.gravity = Gravity.CENTER_VERTICAL
-        numRow.setPadding(act.dp(8), act.dp(4), act.dp(8), act.dp(4))
+        numRow.setPadding(act.dp(8), 0, act.dp(8), 0)
+        numRow.minimumHeight = act.dp(KEY_ROW_DP)          // [OWNER] the number row is exactly as tall as a key row
         numRow.addView(iconBtn(Ic.PASTE) { paste() }, LinearLayout.LayoutParams(act.dp(48), act.dp(48)))
         setupDisplay()
         numRow.addView(display, LinearLayout.LayoutParams(0, WP, 1f))
@@ -120,7 +129,7 @@ class KeypadPanel(private val act: Activity, private val actions: RowActions) : 
         padBox.addView(numRow, LinearLayout.LayoutParams(MP, WP))
 
         // the keys
-        padBox.addView(act.keyGrid(62) { v, k -> press(v, k) }, LinearLayout.LayoutParams(MP, WP))   // [OWNER] shorter keys (was 78 dp)
+        padBox.addView(act.keyGrid(KEY_ROW_DP) { v, k -> press(v, k) }, LinearLayout.LayoutParams(MP, WP))   // [OWNER] shorter keys (was 78 dp)
 
         // call button(s)
         callRow.orientation = HORIZONTAL
@@ -374,7 +383,7 @@ class KeypadPanel(private val act: Activity, private val actions: RowActions) : 
         callRow.addView(middle, LinearLayout.LayoutParams(act.dp(60), act.dp(60)).apply { leftMargin = gap; rightMargin = gap })
 
         // [OWNER] the exact-number button is quiet: a soft grey disc with a grey handset, so the two SIM buttons stand out
-        val exact = CallCircle(act, Pal.chip, "", Pal.dim)
+        val exact = CallCircle(act, Pal.chip, "", Pal.dim, true)   // true: same handset size and place as the SIM buttons
         exact.setOnClickListener { place(null) }
         exact.setOnLongClickListener { place(notDef.handle); true }
         callRow.addView(exact, LinearLayout.LayoutParams(act.dp(48), act.dp(48)).apply { leftMargin = gap; rightMargin = gap })

@@ -297,8 +297,7 @@ class SettingsActivity : BaseActivity() {
 
         section("ABOUT")
         val about = tv(
-            "Any Phone ${versionName()}\n[OWNER] = decided by the owner, [COMMON] = normal phone-app behaviour.\n" +
-                "Run tools/list-tags.sh in the project to list every tagged item.",
+            "Any Phone ${versionName()}\n[OWNER] = decided by the owner, [COMMON] = normal phone-app behaviour.",
             13f, Pal.dim
         )
         about.setPadding(dp(20), dp(2), dp(20), dp(8))
