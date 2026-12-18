@@ -190,14 +190,16 @@ class MainActivity : BaseActivity(), RowActions {
         loadData()
     }
 
-    /** [OWNER] Back closes, in this order: keypad, select-several mode, search box. The keypad has no close button. */
+    /**
+     * [OWNER] Back closes, in this order: dial pad keys, the suggestion list, select-several mode, search box. The keypad has no
+     * close button. The first Back hides the KEYS but leaves the suggestions on screen (when there are any); the next Back
+     * hides them too. The typed number is kept either way, and the keypad button brings it back.
+     */
     @Suppress("OVERRIDE_DEPRECATION")
     override fun onBackPressed() {
         when {
-            keypad.isOpen() -> {
-                keypad.close()
-                updateFab()
-            }
+            keypad.isPadShown() -> keypad.collapse()
+            keypad.isOpen() -> keypad.close()
             selMode || pMode -> exitSel()
             searchBar.visibility == View.VISIBLE -> toggleSearch()
             else -> super.onBackPressed()
@@ -375,6 +377,7 @@ class MainActivity : BaseActivity(), RowActions {
         content.addView(fab, flp)
 
         keypad = KeypadPanel(this, this)
+        keypad.onChange = { updateFab() }
         content.addView(keypad, FrameLayout.LayoutParams(MP, MP))
 
         col.addView(content, LinearLayout.LayoutParams(MP, 0, 1f))
@@ -511,18 +514,22 @@ class MainActivity : BaseActivity(), RowActions {
 
     private fun updateFab() {
         if (keypad.isOpen() || !recentPage.list.isShown) stickyDay.visibility = View.GONE
-        fab.visibility = if (keypad.isOpen() || selMode || pMode) View.GONE else View.VISIBLE
-        // [OWNER] the dialpad replaces the bottom tab bar while it is open
-        val bars = if (keypad.isOpen()) View.GONE else View.VISIBLE
-        searchIcon.visibility = bars     // [OWNER] no search while the dial pad is open (the pad has its own matches)
-        subBar.visibility = if (keypad.isOpen() || !subBarWanted) View.GONE else View.VISIBLE
+        // The keys are on screen -> no keypad button, no tab bars. Only the suggestions are on screen (keys hidden by Back or
+        // by scrolling) -> the keypad button and the tab bars are back, the suggestions stay over the current tab.
+        val pad = keypad.isPadShown()
+        fab.visibility = if (pad || selMode || pMode) View.GONE else View.VISIBLE
+        // [OWNER] the dialpad replaces the bottom tab bar while its keys are open
+        val bars = if (pad) View.GONE else View.VISIBLE
+        searchIcon.visibility = if (keypad.isOpen()) View.GONE else View.VISIBLE   // no search while the dial pad is open (the pad has its own matches)
+        subBar.visibility = if (pad || !subBarWanted) View.GONE else View.VISIBLE
         bottomLine.visibility = bars
         navBar.visibility = bars
     }
 
     private fun selectMain(m: Int) {
         if (m == mainTab) return
-        keypad.close()
+        // [OWNER] the suggestions stay over every tab: switching tabs no longer closes the dial pad panel
+        if (keypad.isPadShown()) keypad.collapse()
         exitSel()
         clearSearch()
         mainTab = m
@@ -557,6 +564,7 @@ class MainActivity : BaseActivity(), RowActions {
         }
         Bg.run {
             val raws = CallLogRepo.read(app)
+            Suggest.setCalls(raws)          // [OWNER] the dial pad also searches numbers that are only in the call history
             Bg.main {
                 calls = raws
                 rebuildRecent()
@@ -588,8 +596,9 @@ class MainActivity : BaseActivity(), RowActions {
         val list = if (q.isEmpty()) vis else vis.filter { p ->
             p.name.lowercase().contains(q) || p.numbers.any { it.value.contains(q) }
         }
-        // [OWNER] contacts with no name are not shown
-        val named = list.filter { it.first.isNotBlank() || it.last.isNotBlank() || it.display.isNotBlank() }
+        // [OWNER] a contact saved with no name is still listed: its first number stands in for the name (Person.name), and
+        // only on screen. Nothing is written to the contact. (It used to be hidden.)
+        val named = list
         personAdapter.set(named)
         letterBar?.setLetters(named.map { it.letter }.toSet())
         favAdapter.set(list.filter { it.starred })

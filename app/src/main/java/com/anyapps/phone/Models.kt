@@ -42,7 +42,9 @@ class Person(
     val numbers: List<PhoneNum>,
     val account: String,        // account type, e.g. com.google, com.whatsapp ("" = phone only)
     val accountName: String,
-    val starred: Boolean
+    val starred: Boolean,
+    /** True for a number that is only in the call history (no saved contact): shown for searching, never stored. */
+    val unsaved: Boolean = false
 ) {
     /** Name shown on screen: first + last, else the stored display name, else the first number. */
     val name: String = listOf(first, last).filter { it.isNotBlank() }.joinToString(" ")
@@ -54,7 +56,7 @@ class Person(
     val primaryNumber: String get() = numbers.firstOrNull()?.value.orEmpty()
 
     /** [OWNER] Human-readable source: Google, Phone, SIM 1, WhatsApp, Telegram... */
-    val source: String by lazy { ContactsRepo.tagFor(account, accountName) }
+    val source: String by lazy { if (unsaved) "" else ContactsRepo.tagFor(account, accountName) }
 
     /** Letter used by the A-Z bar; anything that is not a letter goes under '#'. */
     // DECISION: letters group contacts for the A-Z side bar. English A-Z and Bangla letters (Unicode block

@@ -303,8 +303,8 @@ class InCallActivity : BaseActivity() {
         updateProx(state, audio)
     }
 
-    // [OWNER] A call nobody took (no answer, declined, busy, cancelled) has nothing to show: the "Call ended" screen closes
-    // by itself after 2 seconds. A call that was answered keeps its screen, with its duration and the buttons.
+    // [OWNER] STRICT RULE: the "Call ended" screen closes by itself 2 seconds after the call ends, whether or not the call was
+    // answered and without pressing Close. Do not lengthen this or make it depend on anything.
     private var closeScheduled = false
     private val closeJob = Runnable {
         if (CallStore.primary() == null) finish()          // a new call may have started meanwhile: then stay
@@ -312,7 +312,7 @@ class InCallActivity : BaseActivity() {
 
     private fun renderEnded(e: CallStore.Ended) {
         releaseProx()
-        if (e.seconds <= 0 && !closeScheduled) {
+        if (!closeScheduled) {
             closeScheduled = true
             h.postDelayed(closeJob, 2000)
         }

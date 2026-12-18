@@ -47,6 +47,23 @@ object ContactActions {
             .show()
     }
 
+    /** Lists the places a contact can be saved to and calls [onPick] with the chosen one. Used by the new-contact form. */
+    fun pickTarget(act: Activity, onPick: (ContactStore.Target) -> Unit) {
+        withAccountList(act) {
+            Bg.run {
+                val targets = ContactStore.targets(act)
+                Bg.main {
+                    if (act.isFinishing) return@main
+                    AlertDialog.Builder(act)
+                        .setTitle("Save to")
+                        .setItems(targets.map { it.label }.toTypedArray()) { _, i -> onPick(targets[i]) }
+                        .setNegativeButton("Cancel", null)
+                        .show()
+                }
+            }
+        }
+    }
+
     /** Asks where to put [people], then copies or moves them. [done] runs on the main thread when finished. */
     fun transfer(act: Activity, people: List<Person>, move: Boolean, done: () -> Unit) {
         if (people.isEmpty()) return

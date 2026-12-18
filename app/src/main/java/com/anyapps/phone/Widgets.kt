@@ -402,7 +402,7 @@ abstract class SwipeRow(ctx: Context) : FrameLayout(ctx) {
  */
 class PersonRow(ctx: Context, private val act: RowActions) : SwipeRow(ctx) {
     var person: Person? = null
-    private val av = AvatarView(ctx, 44)
+    private val av = AvatarView(ctx, 54)
     private val col = LinearLayout(ctx)
     private val name = ctx.tv("", 17f, Pal.text)   // DECISION: thin (not bold) row text, owner request
     private val num = ctx.tv("", 14f, Pal.dim)
@@ -417,7 +417,7 @@ class PersonRow(ctx: Context, private val act: RowActions) : SwipeRow(ctx) {
         col.addView(num, LinearLayout.LayoutParams(MP, WP))
         src.background = ctx.pillBg(Pal.chip, 10)
         src.setPadding(ctx.dp(8), ctx.dp(2), ctx.dp(8), ctx.dp(2))
-        body.addView(av, LinearLayout.LayoutParams(ctx.dp(44), ctx.dp(44)))
+        body.addView(av, LinearLayout.LayoutParams(ctx.dp(54), ctx.dp(54)))
         val lp = LinearLayout.LayoutParams(0, WP, 1f)
         lp.leftMargin = ctx.dp(14)
         lp.rightMargin = ctx.dp(8)
@@ -444,6 +444,7 @@ class PersonRow(ctx: Context, private val act: RowActions) : SwipeRow(ctx) {
             src.background = context.pillBg(Pal.chip, 10)
             src.setCompoundDrawables(null, null, null, null)
         }
+        src.visibility = if (simSlot == 0 && p.source.isEmpty()) GONE else VISIBLE     // a call-history number has no source tag
         // DECISION: group names go on the number line (Recent rows have no group or favourite marks).
         val groupNames = Groups.namesFor(p.contactId)
         if (groupNames.isNotEmpty()) num.text = num.text.toString() + "  \u00B7  " + groupNames.joinToString(", ")
@@ -462,7 +463,8 @@ class PersonRow(ctx: Context, private val act: RowActions) : SwipeRow(ctx) {
     override fun onLong(x: Float, y: Float) {
         val p = person ?: return
         if (act.selectingPeople()) return
-        if (x < av.right) { act.personSelect(p); return }
+        // [OWNER] picture OR the right fifth of the row = select; name = copy name; number = copy number
+        if (x < av.right || x > body.width * 0.8f) { act.personSelect(p); return }
         if (y < col.top + name.bottom) act.copy(p.name, "Name") else act.copy(p.primaryNumber, "Number")
     }
 
@@ -481,7 +483,7 @@ class PersonRow(ctx: Context, private val act: RowActions) : SwipeRow(ctx) {
  */
 class RecentRow(ctx: Context, private val act: RowActions) : SwipeRow(ctx) {
     var row: CallRow? = null
-    private val av = AvatarView(ctx, 44)
+    private val av = AvatarView(ctx, 54)
     private val col = LinearLayout(ctx)
     private val name = ctx.tv("", 17f, Pal.text)   // DECISION: thin (not bold) row text, owner request
     private val num = ctx.tv("", 14f, Pal.dim)
@@ -503,7 +505,7 @@ class RecentRow(ctx: Context, private val act: RowActions) : SwipeRow(ctx) {
         right.gravity = Gravity.END
         right.addView(time, LinearLayout.LayoutParams(WP, WP))
         right.addView(sim, LinearLayout.LayoutParams(WP, WP))
-        body.addView(av, LinearLayout.LayoutParams(ctx.dp(44), ctx.dp(44)))
+        body.addView(av, LinearLayout.LayoutParams(ctx.dp(54), ctx.dp(54)))
         val lp = LinearLayout.LayoutParams(0, WP, 1f)
         lp.leftMargin = ctx.dp(14)
         lp.rightMargin = ctx.dp(8)
@@ -541,7 +543,15 @@ class RecentRow(ctx: Context, private val act: RowActions) : SwipeRow(ctx) {
 
     override fun onTap() { row?.let { act.recentTap(it) } }
 
-    override fun onLong(x: Float, y: Float) { row?.let { act.recentLong(it) } }
+    /**
+     * [OWNER] Same as the contact rows: long-press on the round picture or on the right fifth of the row selects (and, while
+     * selecting, ticks / unticks); long-press on the name copies the name, on the number copies the number.
+     */
+    override fun onLong(x: Float, y: Float) {
+        val r = row ?: return
+        if (act.selecting() || x < av.right || x > body.width * 0.8f) { act.recentLong(r); return }
+        if (y < col.top + name.bottom) act.copy(r.name, "Name") else act.copy(r.number, "Number")
+    }
 
     override fun onSwipe() {
         val n = row?.number.orEmpty()
@@ -620,24 +630,30 @@ class ItemsAdapter(
  * [OWNER] The letter strip on the right of the contact list.
  * Shows only letters that have contacts: English first, then Bangla. Touch or drag to jump to a letter.
  *
- * DECISION (owner layout): the strip is compact. Each letter has a fixed small height, and the strip starts a quarter
- * of the way down the screen. If the letters would not fit in the lower three quarters (a small window, such as
- * split screen), the strip uses the full height instead and the letters share it evenly.
+ * DECISION [OWNER] (one rule, no special cases): the strip starts a quarter of the way down and its letters are spread DOWN to
+ * close to the bottom edge, each letter getting an equal share of the room, 14 dp at least and 26 dp at most. With many
+ * letters the start moves UP just as far as needed to keep 14 dp each (it never jumps); with very many it uses the whole
+ * height. BUG FIXED: before there were two layouts (fixed cells, or weighted cells) and a change from one to the other made
+ * the strip look cramped one time and spaced the next. There is now one calculation, [relayout], and one place that sets the
+ * cell sizes.
  */
 class LetterBar(ctx: Context, private val onPick: (Char) -> Unit) : LinearLayout(ctx) {
     private val appCtx = ctx
     private var letters: List<Char> = emptyList()
     private var contentH = 1             // pixel height the letters really occupy, used to map a touch to a letter
+    private var topPad = 0               // pixels above the first letter
 
     init { orientation = VERTICAL }
 
     fun setLetters(present: Collection<Char>) {
-        letters = present.distinct().sortedWith(compareBy<Char>({ it !in 'A'..'Z' }, { it }))
+        val next = present.distinct().sortedWith(compareBy<Char>({ it !in 'A'..'Z' }, { it }))
+        if (next == letters && childCount == next.size) return        // nothing changed: keep the layout as it is
+        letters = next
         removeAllViews()
         for (ch in letters) {
-            val t = appCtx.tv(ch.toString(), 10f, Pal.dim, true)
+            val t = appCtx.tv(ch.toString(), 11f, Pal.dim, true)
             t.gravity = Gravity.CENTER
-            addView(t, LinearLayout.LayoutParams(MP, 0, 1f))
+            addView(t, LinearLayout.LayoutParams(MP, WP))
         }
         relayout()
     }
@@ -647,27 +663,32 @@ class LetterBar(ctx: Context, private val onPick: (Char) -> Unit) : LinearLayout
         relayout()
     }
 
+    /** The one calculation of where the letters go. */
     private fun relayout() {
         val avail = height
         if (avail <= 0 || letters.isEmpty()) return
-        val cell = appCtx.dp(12)        // DECISION: a tight column: 12 dp per letter
-        val need = letters.size * cell
-        if (need <= avail * 3 / 4) {
-            setPadding(0, avail / 4, 0, 0)                       // compact: leave the top quarter empty
-            for (i in 0 until childCount) getChildAt(i).layoutParams = LinearLayout.LayoutParams(MP, cell)
-            contentH = need
-        } else {
-            setPadding(0, 0, 0, 0)                               // tight: use the whole height
-            for (i in 0 until childCount) getChildAt(i).layoutParams = LinearLayout.LayoutParams(MP, 0, 1f)
-            contentH = avail
+        val n = letters.size
+        val minCell = appCtx.dp(14)
+        val maxCell = appCtx.dp(26)
+        val bottom = appCtx.dp(12)                               // the column ends close to the bottom, not on it
+        // start a quarter down, but no lower than still leaves room for minCell per letter
+        var top = minOf(avail / 4, avail - bottom - n * minCell)
+        if (top < 0) top = 0
+        val cell = ((avail - top - bottom) / n).coerceIn(1, maxCell)
+        topPad = top
+        contentH = cell * n
+        for (i in 0 until childCount) {
+            val lp = getChildAt(i).layoutParams as LinearLayout.LayoutParams
+            if (lp.height != cell) { lp.height = cell; getChildAt(i).layoutParams = lp }
+            (getChildAt(i) as? TextView)?.textSize = if (cell < appCtx.dp(13)) 9f else 11f
         }
-        requestLayout()
+        if (paddingTop != top) setPadding(0, top, 0, 0)
     }
 
     override fun onTouchEvent(e: MotionEvent): Boolean {
         if (e.actionMasked == MotionEvent.ACTION_DOWN) parent?.requestDisallowInterceptTouchEvent(true)
         if (letters.isNotEmpty() && (e.actionMasked == MotionEvent.ACTION_DOWN || e.actionMasked == MotionEvent.ACTION_MOVE)) {
-            val i = ((e.y - paddingTop) / contentH * letters.size).toInt().coerceIn(0, letters.size - 1)
+            val i = ((e.y - topPad) / contentH * letters.size).toInt().coerceIn(0, letters.size - 1)
             onPick(letters[i])
         }
         return true
@@ -679,15 +700,15 @@ class LetterBar(ctx: Context, private val onPick: (Char) -> Unit) : LinearLayout
  * two ends touching two corners (top-left and bottom-right), and the SIM number sits in the fourth corner (top-right).
  * The exact-call button on the right has no number. The three buttons share this shape and differ only by colour.
  */
-class CallCircle(ctx: Context, private val fillColor: Int, private val label: String) : View(ctx) {
+class CallCircle(ctx: Context, private val fillColor: Int, private val label: String, iconColor: Int = android.graphics.Color.WHITE) : View(ctx) {
     private val fill = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG)
     private val numberPaint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG)
     // The handset of the app icon (see Icons.kt). Its outline is already nudged so it LOOKS centred in a circle.
-    private val handset = IconDrawable(Ic.PHONE, android.graphics.Color.WHITE)
+    private val handset = IconDrawable(Ic.PHONE, iconColor)
 
     init {
         isClickable = true
-        numberPaint.color = android.graphics.Color.WHITE
+        numberPaint.color = iconColor
         numberPaint.typeface = android.graphics.Typeface.DEFAULT_BOLD
         numberPaint.textAlign = android.graphics.Paint.Align.CENTER
     }
@@ -704,16 +725,18 @@ class CallCircle(ctx: Context, private val fillColor: Int, private val label: St
         fill.color = fillColor
         fill.alpha = if (isPressed) 190 else 255
         canvas.drawCircle(w / 2, h / 2, size / 2, fill)
-        // DECISION (owner): the buttons are 70% of their former size, and the handset sits dead centre of the circle. The
-        // SIM number is a small figure in the empty top-right corner of the handset, so it never pushes the handset off-centre.
+        // DECISION (owner): the handset sits in the middle of the circle. For SIM 1 / SIM 2 the SIM number goes INSIDE the
+        // handset's empty top-right corner, so handset and number together are centred in the circle (before, the number
+        // stuck out of the corner and pulled the picture off-centre).
         val side = size * 0.52f
         val left = (w - side) / 2
         val top = (h - side) / 2
         handset.setBounds(left.toInt(), top.toInt(), (left + side).toInt(), (top + side).toInt())
         handset.draw(canvas)
         if (label.isNotEmpty()) {
-            numberPaint.textSize = size * 0.26f
-            canvas.drawText(label, w / 2 + size * 0.27f, h / 2 - size * 0.12f, numberPaint)
+            numberPaint.textSize = size * 0.27f
+            val cy = h / 2 - size * 0.09f
+            canvas.drawText(label, w / 2 + size * 0.12f, cy - (numberPaint.ascent() + numberPaint.descent()) / 2, numberPaint)
         }
     }
 }
@@ -756,9 +779,18 @@ fun Context.keyGrid(rowHeightDp: Int, onKey: (View, String) -> Unit): LinearLayo
             cell.orientation = LinearLayout.VERTICAL
             cell.gravity = Gravity.CENTER
             cell.background = pressBg()
-            cell.addView(tv(d, 30f, Pal.text), LinearLayout.LayoutParams(WP, WP))
-            if (letters.isNotEmpty()) cell.addView(tv(letters, 12f, Pal.dim), LinearLayout.LayoutParams(WP, WP))
-            if (bangla.isNotEmpty()) cell.addView(tv(bangla, 12f, Pal.dim), LinearLayout.LayoutParams(WP, WP))
+            // DECISION [OWNER]: shorter keys, and the digit, the English letters and the Bangla letters sit the same small
+            // distance apart. Android adds invisible padding above and below text by default; it is switched off so the
+            // gaps are exactly the 1 dp margin below, and therefore even.
+            fun line(t: String, sp: Float, color: Int, top: Int): TextView {
+                val v = tv(t, sp, color)
+                v.includeFontPadding = false
+                cell.addView(v, LinearLayout.LayoutParams(WP, WP).apply { topMargin = dp(top) })
+                return v
+            }
+            line(d, 30f, Pal.text, 0)
+            if (letters.isNotEmpty()) line(letters, 12f, Pal.dim, 1)
+            if (bangla.isNotEmpty()) line(bangla, 12f, Pal.dim, 1)
             cell.setOnClickListener { onKey(it, d) }
             if (d == "0") cell.setOnLongClickListener { onKey(it, "+"); true }
             line.addView(cell, LinearLayout.LayoutParams(0, dp(rowHeightDp), 1f))

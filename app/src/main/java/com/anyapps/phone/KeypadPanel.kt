@@ -6,7 +6,9 @@
  *       - [OWNER] backspace sits at the right end of the number row (long-press clears everything).
  *       - [OWNER] paste a copied number (clipboard icon at the left of the number row).
  *       - [OWNER] the typed number is formatted as you type (can be switched off in Settings).
- *       - [OWNER] T9: typing letters' keys lists matching contacts above the keys.
+ *       - [OWNER] T9: typing letters' keys lists matching contacts AND unsaved call-history numbers above the keys (Suggest).
+ *       - [OWNER] Back hides the keys but keeps the suggestions; scrolling them up hides the keys; a tap on a suggestion
+ *         puts its number in the box and brings the keys back; the typed number survives hiding the pad.
  *       - [OWNER] "Add to contacts" for a typed number that is not saved yet.
  *       - [OWNER] key press sound and vibration, each switchable in Settings.
  *       - [OWNER] dual-SIM calling: one Call button (long-press = other SIM) or two SIM buttons, per Settings.
@@ -47,14 +49,28 @@ class KeypadPanel(private val act: Activity, private val actions: RowActions) : 
     private val EXACT_COLOR = 0xFF455A64.toInt()   // the exact-call button: a colour no SIM uses
     private val addBtn = act.textBtn("Add to contacts", Pal.accent) { addToContacts() }
     private val results = ListView(act)
+    private val padBox = LinearLayout(act)      // everything below the suggestion list: number box, keys, call buttons
+    /** Told whenever the pad opens, collapses or closes, so the main screen can show or hide its buttons and bars. */
+    var onChange: (() -> Unit)? = null
     private val callRow = LinearLayout(act)
     private val hint = act.tv("", 12f, Pal.dim)
     private var tone: ToneGenerator? = null
     // The number of the top suggestion, used by the SIM 1 and SIM 2 call buttons.
     private var topNumber: String? = null
 
+    /**
+     * [OWNER] In the suggestion list a TAP puts that contact's number into the number box (it does not open the options sheet
+     * as in the Contacts tab). Everything else a row does (copy on long-press) is the normal behaviour.
+     */
+    private val rowActions: RowActions = object : RowActions by actions {
+        override fun personTap(p: Person) = pick(p)
+        override fun personSelect(p: Person) {}
+        override fun selectingPeople(): Boolean = false
+        override fun isPersonSelected(p: Person): Boolean = false
+    }
+
     private val adapter = ItemsAdapter(
-        1, { 0 }, { PersonRow(act, actions) }, { v, item -> (v as PersonRow).bind(item as Person) }
+        1, { 0 }, { PersonRow(act, rowActions) }, { v, item -> (v as PersonRow).bind(item as Person) }
     )
 
     init {
@@ -69,7 +85,24 @@ class KeypadPanel(private val act: Activity, private val actions: RowActions) : 
         results.adapter = adapter
         addView(results, LinearLayout.LayoutParams(MP, 0, 1f))
 
-        addView(addBtn, LinearLayout.LayoutParams(WP, WP).apply { gravity = Gravity.CENTER_HORIZONTAL })
+        // [OWNER] scrolling the suggestions UP hides the dial pad, so a long list gets the whole screen (see collapse())
+        results.setOnScrollListener(object : android.widget.AbsListView.OnScrollListener {
+            private var state = android.widget.AbsListView.OnScrollListener.SCROLL_STATE_IDLE
+            private var lastPos = 0
+            override fun onScrollStateChanged(view: android.widget.AbsListView, scrollState: Int) { state = scrollState }
+            override fun onScroll(view: android.widget.AbsListView, first: Int, visible: Int, total: Int) {
+                val c = view.getChildAt(0) ?: return
+                val pos = first * 10000 - c.top
+                val movedUp = pos - lastPos > act.dp(10)          // the list content moved up = the finger scrolled up
+                lastPos = pos
+                if (movedUp && total > visible && state != android.widget.AbsListView.OnScrollListener.SCROLL_STATE_IDLE &&
+                    padBox.visibility == VISIBLE
+                ) collapse()
+            }
+        })
+
+        padBox.orientation = VERTICAL
+        padBox.addView(addBtn, LinearLayout.LayoutParams(WP, WP).apply { gravity = Gravity.CENTER_HORIZONTAL })
 
         // number row: [paste] [ number ] [backspace]
         val numRow = LinearLayout(act)
@@ -82,17 +115,20 @@ class KeypadPanel(private val act: Activity, private val actions: RowActions) : 
         val back = iconBtn(Ic.BACKSPACE) { backspace() }
         back.setOnLongClickListener { digits = ""; render(0); true }   // hold = clear everything
         numRow.addView(back, LinearLayout.LayoutParams(act.dp(48), act.dp(48)))
-        addView(numRow, LinearLayout.LayoutParams(MP, WP))
+        // [OWNER] a divider line above the number box, matching the lines between the keys
+        padBox.addView(View(act).apply { setBackgroundColor(Pal.line) }, LinearLayout.LayoutParams(MP, 1))
+        padBox.addView(numRow, LinearLayout.LayoutParams(MP, WP))
 
         // the keys
-        addView(act.keyGrid(78) { v, k -> press(v, k) }, LinearLayout.LayoutParams(MP, WP))
+        padBox.addView(act.keyGrid(62) { v, k -> press(v, k) }, LinearLayout.LayoutParams(MP, WP))   // [OWNER] shorter keys (was 78 dp)
 
         // call button(s)
         callRow.orientation = HORIZONTAL
         callRow.gravity = Gravity.CENTER
-        addView(callRow, LinearLayout.LayoutParams(MP, WP).apply { topMargin = act.dp(6) })
+        padBox.addView(callRow, LinearLayout.LayoutParams(MP, WP).apply { topMargin = act.dp(6) })
         hint.gravity = Gravity.CENTER
-        addView(hint, LinearLayout.LayoutParams(MP, WP).apply { bottomMargin = act.dp(8) })
+        padBox.addView(hint, LinearLayout.LayoutParams(MP, WP).apply { bottomMargin = act.dp(8) })
+        addView(padBox, LinearLayout.LayoutParams(MP, WP))
     }
 
     private fun iconBtn(kind: Ic, onClick: () -> Unit): ImageView {
@@ -104,21 +140,53 @@ class KeypadPanel(private val act: Activity, private val actions: RowActions) : 
         return v
     }
 
+    /** True while the panel is on screen, with or without the dial pad keys (see [collapse]). */
     fun isOpen(): Boolean = visibility == VISIBLE
 
-    /** [prefill] is used when another app asks to dial a number, or to restore digits typed during a call. */
+    /** True while the dial pad KEYS are on screen. */
+    fun isPadShown(): Boolean = visibility == VISIBLE && padBox.visibility == VISIBLE
+
+    /**
+     * [prefill] is used when another app asks to dial a number, or to restore digits typed during a call.
+     * [OWNER] The typed number is kept when the pad is hidden and shown again, so opening with no prefill keeps what was typed.
+     */
     fun open(prefill: String?) {
         if (prefill != null) digits = prefill
+        padBox.visibility = VISIBLE
         buildCallRow()
         visibility = VISIBLE
         refresh()
         display.requestFocus()
+        Suggest.refresh(act) { if (isOpen()) updateResults() }     // pick up a call that ended a moment ago
+        onChange?.invoke()
     }
 
+    /**
+     * [OWNER] Back (or scrolling the suggestions up) hides the dial pad KEYS but leaves the suggestions on screen, over whatever
+     * tab is showing, so a number can still be picked. With nothing typed, or nothing to suggest, the whole panel closes.
+     */
+    fun collapse() {
+        if (digits.isEmpty() || adapter.count == 0) { close(); return }
+        padBox.visibility = GONE
+        onChange?.invoke()
+    }
+
+    /** Hides the panel completely. The typed number is kept for the next time the pad opens. */
     fun close() {
         visibility = GONE
         tone?.release()
         tone = null
+        onChange?.invoke()
+    }
+
+    /**
+     * [OWNER] A tap on a suggestion puts its number in the number box and brings the dial pad back, whether the pad was
+     * showing or hidden by scrolling / Back.
+     */
+    private fun pick(p: Person) {
+        val chosen = p.numbers.firstOrNull { it.value.filter { c -> isKeyChar(c) }.contains(digits) } ?: p.numbers.firstOrNull() ?: return
+        digits = chosen.value.filter { isKeyChar(it) }
+        open(null)
     }
 
     // ---- the number box: cursor, selection, copy / cut / paste ------------------------------------
@@ -165,6 +233,16 @@ class KeypadPanel(private val act: Activity, private val actions: RowActions) : 
         display.inputType = android.text.InputType.TYPE_CLASS_PHONE
         display.setShowSoftInputOnFocus(false)
         display.isCursorVisible = true
+        // [BUG FIXED] The cursor did not show. The box is told to take focus, and the cursor gets its own visible colour
+        // (the phone's default cursor colour can be almost the background colour in this app's own themes).
+        display.isFocusable = true
+        display.isFocusableInTouchMode = true
+        if (android.os.Build.VERSION.SDK_INT >= 29) {
+            val cur = android.graphics.drawable.GradientDrawable()
+            cur.setColor(Pal.accent)
+            cur.setSize(act.dp(2), -1)
+            display.textCursorDrawable = cur
+        }
         display.addTextChangedListener(object : android.text.TextWatcher {
             override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
             override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {}
@@ -230,11 +308,17 @@ class KeypadPanel(private val act: Activity, private val actions: RowActions) : 
             digits.length > 12 -> 24f
             else -> 30f
         }
-        val found = if (digits.isEmpty()) emptyList() else T9.find(ContactsRepo.visible(), digits)
+        updateResults()
+        // (the call buttons are built once in open(): the SIMs in the phone do not change while digits are typed. They used to be
+        // rebuilt, with a SIM lookup, on every key press.)
+        addBtn.visibility = if (digits.length >= 3 && ContactsRepo.personFor(digits) == null) VISIBLE else GONE
+    }
+
+    /** Refills the suggestion list for the current digits: saved contacts and call-history numbers (see Suggest). */
+    private fun updateResults() {
+        val found = Suggest.find(digits)
         adapter.set(found)
         topNumber = found.firstOrNull()?.let { p -> (p.numbers.firstOrNull { it.value.contains(digits) } ?: p.numbers.firstOrNull())?.value }
-        buildCallRow()
-        addBtn.visibility = if (digits.length >= 3 && ContactsRepo.personFor(digits) == null) VISIBLE else GONE
     }
 
     /** [OWNER] Settings decide whether keys beep and vibrate. */
@@ -274,25 +358,26 @@ class KeypadPanel(private val act: Activity, private val actions: RowActions) : 
         if (slots.size < 2) {
             val only = CallCircle(act, Pal.green, "")
             only.setOnClickListener { place(null) }
-            callRow.addView(only, LinearLayout.LayoutParams(act.dp(48), act.dp(48)))   // [OWNER] 70% of the former 68
+            callRow.addView(only, LinearLayout.LayoutParams(act.dp(58), act.dp(58)))   // [OWNER] 70% was too small: 58 dp
             return
         }
         val def = slots.firstOrNull { it.index == Prefs.defaultSlot } ?: slots[0]
         val notDef = slots.firstOrNull { it.handle != def.handle } ?: slots[1]
-        val gap = act.dp(22)
+        val gap = act.dp(34)               // [OWNER] more room between the three buttons (was 22 dp)
 
         val left = CallCircle(act, SimColors.forSlot(notDef.index), "${notDef.index + 1}")
         left.setOnClickListener { placeSuggested(notDef.handle) }
-        callRow.addView(left, LinearLayout.LayoutParams(act.dp(39), act.dp(39)).apply { leftMargin = gap; rightMargin = gap })   // 70% of 56
+        callRow.addView(left, LinearLayout.LayoutParams(act.dp(48), act.dp(48)).apply { leftMargin = gap; rightMargin = gap })
 
         val middle = CallCircle(act, SimColors.forSlot(def.index), "${def.index + 1}")
         middle.setOnClickListener { placeSuggested(def.handle) }
-        callRow.addView(middle, LinearLayout.LayoutParams(act.dp(50), act.dp(50)).apply { leftMargin = gap; rightMargin = gap })
+        callRow.addView(middle, LinearLayout.LayoutParams(act.dp(60), act.dp(60)).apply { leftMargin = gap; rightMargin = gap })
 
-        val exact = CallCircle(act, EXACT_COLOR, "")
+        // [OWNER] the exact-number button is quiet: a soft grey disc with a grey handset, so the two SIM buttons stand out
+        val exact = CallCircle(act, Pal.chip, "", Pal.dim)
         exact.setOnClickListener { place(null) }
         exact.setOnLongClickListener { place(notDef.handle); true }
-        callRow.addView(exact, LinearLayout.LayoutParams(act.dp(39), act.dp(39)).apply { leftMargin = gap; rightMargin = gap })
+        callRow.addView(exact, LinearLayout.LayoutParams(act.dp(48), act.dp(48)).apply { leftMargin = gap; rightMargin = gap })
     }
 
     /** Calls the top match through [h], or what is typed when nothing matches. An empty box fills in the last number. */

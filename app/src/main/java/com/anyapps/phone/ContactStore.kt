@@ -256,7 +256,7 @@ object ContactStore {
         val out = ArrayList<Target>()
         out.add(localTarget())
         for (a in ContactsRepo.accounts(ctx)) {
-            if (a.type == "com.google" && a.name.isNotBlank()) out.add(Target("Gmail (${a.name})", a.type, a.name))
+            if (a.type == "com.google" && a.name.isNotBlank()) out.add(Target(a.name, a.type, a.name))      // [OWNER] account name only
             else if (ContactsRepo.isSimAccount(a.type) && Sims.simTag(a.name).slot != 0) {
                 out.add(Target(Sims.simTag(a.name).text, a.type, a.name))
             } else if (!ContactsRepo.isPhoneAccount(a.type) && !ContactsRepo.isMessenger(a.type) && !ContactsRepo.isSimAccount(a.type) &&

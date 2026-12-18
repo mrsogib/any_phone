@@ -122,10 +122,13 @@ folder never loses a note.
   rename, delete, and choose members from a checklist. The Groups sub-tab lists them with their member counts.
 - **Source list** (Settings → Contact sources): one entry per **account**: each Gmail address on its own, each SIM by its
   name, the phone's own storage once, each messaging app once. The phone's two internal names "Phone" and "Phone Account"
-  are merged as "Phone". Sources with no contacts yet are listed too (shown as 0).
-- **Letter bar:** only letters that have contacts, English first and Bangla after, in a tight column (12 dp per letter) that
-  starts a quarter of the way down, or uses the full height in a small window. No scroll bar on Contacts.
-- **Unnamed contacts** are not shown. **Avatar:** first-name initial only.
+  are merged as "Phone". Sources with no contacts yet are listed too (shown as 0). A Google account is shown by its **account
+  name only** (no "Gmail (...)"), with the number of contacts. **WhatsApp Business** is its own source, separate from WhatsApp.
+- **Letter bar:** only letters that have contacts, English first and Bangla after. ONE rule: it starts a quarter of the way down
+  and spreads down to close to the bottom, 14-26 dp per letter; with many letters the start moves up just enough to keep 14 dp
+  (never a jump between two layouts). No scroll bar on Contacts.
+- **Unnamed contacts** ARE listed: the first number stands in for the name, on screen only, never saved. **Avatar:** first-name
+  initial only; the thumbnail circle is 54 dp.
 - **Info page**, top to bottom: photo, name (★ if favourite, groups under it), **category - number** lines (tap to call),
   **Source**, then only what the contact has: email, work, birthday, address, its note, and the **call notes**. The ⋮ menu:
   Edit, Share, Favourite, Copy to..., Move to..., Delete.
@@ -243,7 +246,8 @@ slider needs Android 10. The code was checked by reading and by the GitHub build
 | `CallLogRepo.kt` | Reads call history, builds lots, day headings and blocked marks |
 | `ContactsRepo.kt` | Contacts, per-account sources and tags, search cache |
 | `ContactDetail.kt` / `RecentDetail.kt` | Contact info page; the full call history screen (grouped by day) |
-| `ContactEdit.kt` | The contact editor |
+| `ContactEdit.kt` | The contact editor (a new contact has a "Save to" source choice) |
+| `Suggest.kt` | Dial pad suggestions: saved contacts + call-history numbers that are not saved; refreshed after every call |
 | `ContactStore.kt` | Reads every detail of a contact; saves, copies, moves, deletes (one batch each) |
 | `ContactActions.kt` | The Copy to / Move to / Delete dialogs shared by the list and the info page |
 | `Groups.kt` / `GroupsActivity.kt` | Groups kept inside the app, and the Settings screen that manages them |
@@ -280,8 +284,7 @@ To list every line with a tag: `sh tools/list-tags.sh owner`
 
 ## 16. Open
 
-- After-call screen: it closes by itself 2 seconds after a call nobody took; after an answered call it stays (duration and
-  buttons). Needs a real-phone test.
+- Everything in section 18 is untested on a real phone.
 - Not tested on a phone: expect small runtime issues on first use.
 
 ## 17. Changes of this round (version number unchanged: 0.2.0-stage1)
@@ -294,7 +297,47 @@ To list every line with a tag: `sh tools/list-tags.sh owner`
 - Icons: the handset of the app icon everywhere; call-type icons are arrows only.
 - Dial pad call buttons are 70% of their size and centred; the number box never raises the phone keyboard.
 - Sub-tab bar stays hidden when only one sub-tab is on (the dial pad closing used to bring it back).
-- Answered-less calls: the "Call ended" screen closes after 2 seconds.
+- The "Call ended" screen closes 2 seconds after EVERY call end (answered or not), without pressing Close.
 - Groups are parsed once instead of once per row (smoother scrolling).
 - Where the weekday comes from: the phone's own calendar and language (`Calendar` / `SimpleDateFormat`); the app does not
   calculate dates itself. Only the backup file name turns the calendar's Sunday = 1 into Monday = 1.
+
+## 18. Owner rules - NEVER BREAK (strict; every item was asked for by the owner)
+
+A future developer must keep all of these. If one has to change, the owner must say so first.
+
+**Dial pad**
+1. The number box never raises the phone keyboard, and always shows a blinking, visible cursor.
+2. A divider line sits above the number box. Keys are short, and the digit, English letters and Bangla letters are evenly spaced.
+3. Call buttons: single SIM 58 dp; two SIMs 50 / 62 / 50 dp with wide gaps. The handset (taken from the app icon) and the SIM number
+   are centred together in the circle. The right "exact call" button is quiet (grey disc, grey handset).
+4. Back hides the dial pad KEYS but keeps the typed number AND the suggestion list on screen (over any tab). A second Back hides the
+   list. The keypad button brings the pad back with the number intact. Switching tabs never clears them.
+5. Scrolling the suggestions up hides the keys. A tap on a suggestion puts its number in the box and brings the keys back.
+6. Suggestions search saved contacts AND numbers that are only in the call history (unknown callers). The list is refreshed
+   after every call end (1.5 s and 5 s later) and whenever the pad opens. Saved contacts come first; up to 10 unknown numbers are
+   always kept in the result.
+
+**Lists**
+7. Long-press on the round picture OR the right fifth of a row selects (contacts and Recent). Long-press on the name copies the
+   name, on the number copies the number. Thumbnails are 54 dp.
+8. The letter bar follows the single rule in section 5.
+9. A contact with no name is listed with its number as the name (on screen only).
+
+**Icons**
+10. The phone icon everywhere is the handset of the app icon. Call-type icons are arrows only: dialed up-right, received down-left,
+    missed = arrow in down-left, 90-degree bend, arrow head on the second (upward) arm only, in red.
+
+**Call screen**
+11. The "Call ended" plate closes by itself 2 seconds after the call ends, answered or not.
+
+**Contacts and sources**
+12. The app's own editor is used (never the phone's). A NEW contact has a "Save to" choice; an existing contact is copied or moved
+    from the list (select several) or its info page.
+13. Source lists show account names only (no "Gmail (...)"), with counts, and list WhatsApp Business separately.
+14. SIM contacts always show as SIM 1 or SIM 2. The call history backup stores no names.
+15. Info page order: photo, name, "category - number", source, notes.
+
+**Project**
+16. Version numbers are never changed unless the owner says so. The README stays inside the zip. Every file explains WHAT, WHY, HOW in
+    comments. The GitHub workflow uses current, non-deprecated action versions only.

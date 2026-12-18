@@ -39,6 +39,11 @@ class ContactEditActivity : BaseActivity() {
     private val emailBoxes = ArrayList<Pair<EditText, View>>()
     private val addrBoxes = ArrayList<Pair<EditText, View>>()
 
+    // [OWNER] A NEW contact can be saved to any source (Phone by default). An existing contact stays where it is: move or copy it
+    // from the contact list or its info page.
+    private var target: ContactStore.Target? = null
+    private lateinit var targetView: TextView
+
     private lateinit var firstBox: EditText
     private lateinit var lastBox: EditText
     private lateinit var companyBox: EditText
@@ -137,6 +142,20 @@ class ContactEditActivity : BaseActivity() {
         photoRow.addView(pbtns, LinearLayout.LayoutParams(WP, WP))
         col.addView(photoRow, LinearLayout.LayoutParams(MP, WP))
         if (simOnly) photoRow.visibility = View.GONE
+
+        if (rawId <= 0) {
+            col.addView(label("SAVE TO"))
+            targetView = tv("Phone  \u25BE", 16f, Pal.text)
+            targetView.background = pillBg(Pal.surface, 12)
+            targetView.setPadding(dp(14), dp(12), dp(14), dp(12))
+            targetView.setOnClickListener {
+                ContactActions.pickTarget(this) { t ->
+                    target = t
+                    targetView.text = t.label + "  \u25BE"
+                }
+            }
+            col.addView(targetView, LinearLayout.LayoutParams(MP, WP))
+        }
 
         firstBox = field("First name")
         lastBox = field("Last name")
@@ -337,9 +356,10 @@ class ContactEditActivity : BaseActivity() {
         saving = true
         saveBtn.alpha = 0.4f
         val id = rawId
-        val sim = simOnly
+        val t = target
+        val sim = simOnly || (t != null && ContactsRepo.isSimAccount(t.type.orEmpty()))   // a SIM keeps just a name and one number
         Bg.run {
-            val result = ContactStore.save(this, id, out, null, sim)
+            val result = ContactStore.save(this, id, out, t, sim)
             Bg.main {
                 saving = false
                 saveBtn.alpha = 1f

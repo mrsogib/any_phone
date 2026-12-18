@@ -89,14 +89,14 @@ object ContactsRepo {
     // type names ("Phone" and "Phone Account"). Both are the same place to the owner, so they are merged into "Phone".
     // Sources with no contacts yet are listed too (shown as 0), so one can be switched on or off before its first contact.
     private val COMMON_SOURCES = listOf(
-        "com.android.local", "com.whatsapp", "org.telegram.messenger", "com.imo.android.imoim", "com.viber.voip"
+        "com.android.local", "com.whatsapp", "com.whatsapp.w4b", "org.telegram.messenger", "com.imo.android.imoim", "com.viber.voip"
     )
 
     fun isSimAccount(type: String): Boolean = isSim(type)
     fun isPhoneAccount(type: String): Boolean = isPhone(type)
 
     /** Messaging apps own their contact entries (they re-sync them), so Any Phone neither edits nor writes into them. */
-    fun isMessenger(type: String): Boolean = sourceLabel(type) in setOf("WhatsApp", "Telegram", "imo", "Viber", "Signal", "Facebook")
+    fun isMessenger(type: String): Boolean = sourceLabel(type) in setOf("WhatsApp", "WhatsApp Business", "Telegram", "imo", "Viber", "Signal", "Facebook")
 
     private fun isSim(type: String): Boolean {
         val l = type.lowercase()
@@ -133,7 +133,8 @@ object ContactsRepo {
         val tag = tagFor(type, name)
         return when {
             isSim(type) -> if (tag.startsWith("SIM ")) tag else "SIM card: $tag" + (if (name.isNotBlank()) " ($name)" else "")
-            tag == "Gmail" && name.isNotBlank() -> "Gmail ($name)"
+            // [OWNER] a Google account is listed by its account name only (no "Gmail (...)" wrapper)
+            tag == "Gmail" && name.isNotBlank() -> name
             else -> tag
         }
     }
@@ -230,6 +231,7 @@ object ContactsRepo {
         return when {
             l.isEmpty() || l == "com.android.local" || l.contains("contact.phone") -> "Phone"
             l == "com.google" -> "Google"
+            l.contains("w4b") || l.contains("whatsapp.business") -> "WhatsApp Business"   // [OWNER] the business app is its own source
             l.startsWith("com.whatsapp") -> "WhatsApp"
             l.contains("telegram") -> "Telegram"
             l.startsWith("com.imo") -> "imo"

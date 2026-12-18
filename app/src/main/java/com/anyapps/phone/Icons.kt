@@ -129,8 +129,7 @@ class IconDrawable(
         fun stroke() { p.style = Paint.Style.STROKE }
         when (kind) {
             // DECISION (owner, second round): the call-type icons are ARROWS ONLY, with no handset. Dialed points up-right
-            // (away from me), received points down-left (towards me). A missed call is the same down-left arrow with a small
-            // cross, and the row paints it red, so it is told apart from a received call even in the sub-tab bar.
+            // (away from me), received points down-left (towards me). A missed call has its own bent-arrow shape (below).
             Ic.DIALED -> {
                 p.strokeWidth = 2.2f
                 line(6f, 18f, 18f, 6f); line(9f, 6f, 18f, 6f); line(18f, 6f, 18f, 15f)
@@ -139,11 +138,12 @@ class IconDrawable(
                 p.strokeWidth = 2.2f
                 line(18f, 6f, 6f, 18f); line(6f, 9f, 6f, 18f); line(6f, 18f, 15f, 18f)
             }
+            // [OWNER] missed call: an arrow comes in going down-left, bends 90 degrees at the corner and goes up-left; the
+            // arrow head is on the SECOND arm only. (The row paints it red.)
             Ic.MISSED -> {
                 p.strokeWidth = 2.2f
-                line(13f, 11f, 5f, 19f); line(5f, 13f, 5f, 19f); line(5f, 19f, 11f, 19f)
-                p.strokeWidth = 1.8f
-                line(14.5f, 4.5f, 19.5f, 9.5f); line(19.5f, 4.5f, 14.5f, 9.5f)
+                line(20f, 6f, 12f, 14f); line(12f, 14f, 4f, 6f)
+                line(4f, 6f, 10f, 6f); line(4f, 6f, 4f, 12f)
             }
             Ic.REJECTED -> {        // "blocked" circle with a bar: a call I declined
                 c.drawCircle(12f, 12f, 8f, p); line(6.5f, 6.5f, 17.5f, 17.5f)

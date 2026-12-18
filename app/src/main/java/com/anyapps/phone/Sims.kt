@@ -253,17 +253,26 @@ object Sims {
         return 0
     }
 
+    // PERFORMANCE: the pairing below looks at every SIM contact account. It is worked out once for all names and kept until the SIM list
+    // or the contact list changes (before, it was repeated for every SIM contact on screen).
+    private var pairKey = 0L
+    private var pairMap: Map<String, Int> = emptyMap()
+
     private fun slotFor(name: String): Int {
         val act = activeCached()
-        val clear = clearSlot(name, act)
-        if (clear != 0) return clear
-        // step 3: pair the odd names with the free slots
-        val names = ContactsRepo.all.filter { ContactsRepo.isSimAccount(it.account) }.map { it.accountName }.distinct()
-        val odd = names.filter { clearSlot(it, act) == 0 }.sortedByDescending { numberIn(it) ?: -1 }
-        val claimed = names.map { clearSlot(it, act) }.filter { it != 0 }.toSet()
-        val free = (act.sortedByDescending { it.subId }.map { it.index + 1 } + listOf(1, 2)).distinct().filter { it !in claimed }
-        val i = odd.indexOf(name).coerceAtLeast(0)
-        return free.getOrNull(i) ?: if (i == 0) 1 else 2
+        val key = tagStamp * 31 + System.identityHashCode(ContactsRepo.all)
+        if (key != pairKey) {
+            val names = ContactsRepo.all.filter { ContactsRepo.isSimAccount(it.account) }.map { it.accountName }.distinct()
+            val result = HashMap<String, Int>()
+            val claimed = HashSet<Int>()
+            for (n in names) clearSlot(n, act).let { if (it != 0) { result[n] = it; claimed.add(it) } }
+            val odd = names.filter { it !in result }.sortedByDescending { numberIn(it) ?: -1 }
+            val free = (act.sortedByDescending { it.subId }.map { it.index + 1 } + listOf(1, 2)).distinct().filter { it !in claimed }
+            for ((i, n) in odd.withIndex()) result[n] = free.getOrNull(i) ?: if (i == 0) 1 else 2
+            pairMap = result
+            pairKey = key
+        }
+        return pairMap[name] ?: clearSlot(name, act).takeIf { it != 0 } ?: 1
     }
 
     /** A frozen view used while building a long list, so SIMs are looked up once, not once per row. */

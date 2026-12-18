@@ -136,6 +136,7 @@ class CallService : InCallService() {
             if (!busy) CallStore.tracked.keys.firstOrNull { it.state == Call.STATE_HOLDING }?.unhold()
         }
 
+        Suggest.refreshAfterCall(this)               // [OWNER] the dial pad search must know the call that just ended
         CallNotifier.refresh(this)
         CallStore.changed()
     }

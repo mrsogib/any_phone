@@ -8,13 +8,22 @@
     <style name="Theme.AnyPhone.Follow" parent="android:Theme.DeviceDefault.DayNight">
         <item name="android:windowActionBar">false</item>
         <item name="android:windowNoTitle">true</item>
+        <!-- the blinking cursor of the dial pad number box takes this colour (it was almost invisible before) -->
+        <item name="android:colorControlActivated">#2F6FED</item>
+        <item name="android:colorAccent">#2F6FED</item>
     </style>
     <style name="Theme.AnyPhone.Light" parent="android:Theme.DeviceDefault.Light">
         <item name="android:windowActionBar">false</item>
         <item name="android:windowNoTitle">true</item>
+        <!-- the blinking cursor of the dial pad number box takes this colour (it was almost invisible before) -->
+        <item name="android:colorControlActivated">#2F6FED</item>
+        <item name="android:colorAccent">#2F6FED</item>
     </style>
     <style name="Theme.AnyPhone.Dark" parent="android:Theme.DeviceDefault">
         <item name="android:windowActionBar">false</item>
         <item name="android:windowNoTitle">true</item>
+        <!-- the blinking cursor of the dial pad number box takes this colour (it was almost invisible before) -->
+        <item name="android:colorControlActivated">#2F6FED</item>
+        <item name="android:colorAccent">#2F6FED</item>
     </style>
 </resources>
