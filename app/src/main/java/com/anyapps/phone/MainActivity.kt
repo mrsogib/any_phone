@@ -409,7 +409,7 @@ class MainActivity : BaseActivity(), RowActions {
         val box = LinearLayout(this)
         box.orientation = LinearLayout.VERTICAL
         box.gravity = Gravity.CENTER
-        box.setPadding(0, dp(6), 0, dp(8))
+        box.setPadding(0, dp(12), 0, dp(14))     // [OWNER] a taller bottom tab row
         val iv = ImageView(this)
         iv.setImageDrawable(IconDrawable(kind, Pal.dim))
         box.addView(iv, LinearLayout.LayoutParams(dp(26), dp(26)))

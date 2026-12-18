@@ -711,23 +711,18 @@ class CallCircle(
     ctx: Context,
     private val fillColor: Int,
     private val label: String,
-    iconColor: Int = android.graphics.Color.WHITE,
-    /**
-     * [OWNER] The quiet "exact call" button has no number, but it must look like the SIM buttons: the same handset size at the same
-     * place. When set, the space a number would take is reserved (nothing is drawn there) so the handset lands exactly where it
-     * does on the SIM buttons.
-     */
-    private val reserveNumberSpace: Boolean = false
+    iconColor: Int = android.graphics.Color.WHITE
 ) : View(ctx) {
     private val fill = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG)
-    private val numberPaint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG)
-    private val handset = IconDrawable(Ic.PHONE, iconColor, false, 0f, 0f)   // no built-in nudge: the group is centred below
+    private val badge = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG)
+    private val digit = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG)
+    // a tiny optical nudge only (the handset's weight is bottom-left); the handset itself is centred on the circle
+    private val handset = IconDrawable(Ic.PHONE, iconColor, false, 0f, 0.5f)
 
     init {
         isClickable = true
-        numberPaint.color = iconColor
-        numberPaint.typeface = android.graphics.Typeface.DEFAULT_BOLD
-        numberPaint.textAlign = android.graphics.Paint.Align.CENTER
+        digit.typeface = android.graphics.Typeface.DEFAULT_BOLD
+        digit.textAlign = android.graphics.Paint.Align.CENTER
     }
 
     override fun drawableStateChanged() {
@@ -736,9 +731,10 @@ class CallCircle(
     }
 
     /**
-     * DECISION [OWNER]: handset and SIM number form ONE group (a "holder"), and the group is centred in the circle. The number sits
-     * up and to the right of the handset with a clear gap between them (diagonally), not touching it. The group's bounding box is
-     * worked out from the real handset square and the measured number, then moved so the box centre is the circle centre.
+     * DECISION [OWNER] (third version): the handset is ALWAYS in the exact middle of the circle, at the same size on every call
+     * button, so the three buttons match and the handset is truly centred. The SIM number is not squeezed next to the handset any
+     * more: it is a small round badge (white disc, number in the button's colour) sitting on the upper-right of the circle,
+     * like a notification count. The "exact call" button simply has no badge.
      */
     override fun onDraw(canvas: android.graphics.Canvas) {
         val w = width.toFloat()
@@ -748,35 +744,21 @@ class CallCircle(
         fill.alpha = if (isPressed) 190 else 255
         canvas.drawCircle(w / 2, h / 2, size / 2, fill)
 
-        val hasNumber = label.isNotEmpty() || reserveNumberSpace
-        val side = size * (if (hasNumber) 0.38f else 0.46f)            // handset square
-        if (!hasNumber) {
-            val l = (w - side) / 2
-            val t = (h - side) / 2
-            handset.setBounds(l.toInt(), t.toInt(), (l + side).toInt(), (t + side).toInt())
-            handset.draw(canvas)
-            return
-        }
-        numberPaint.textSize = size * 0.24f
-        val txt = if (label.isNotEmpty()) label else "1"
-        val tw = numberPaint.measureText(txt)
-        val th = numberPaint.descent() - numberPaint.ascent()
-        val gap = size * 0.05f                                          // the diagonal space between handset and number
-        // number box: its bottom-left corner is [gap] right of and [gap] above the handset's top-right corner
-        val numLeft = side + gap
-        val numTop = -gap - th
-        val boxL = 0f
-        val boxR = numLeft + tw
-        val boxT = numTop
-        val boxB = side
-        val dx = (w - (boxR - boxL)) / 2 - boxL                          // moves the group's box centre onto the circle centre
-        val dy = (h - (boxB - boxT)) / 2 - boxT
-        handset.setBounds(dx.toInt(), dy.toInt(), (dx + side).toInt(), (dy + side).toInt())
+        val side = size * 0.50f
+        val l = (w - side) / 2
+        val t = (h - side) / 2
+        handset.setBounds(l.toInt(), t.toInt(), (l + side).toInt(), (t + side).toInt())
         handset.draw(canvas)
+
         if (label.isNotEmpty()) {
-            val cx = dx + numLeft + tw / 2
-            val baseline = dy + numTop - numberPaint.ascent()
-            canvas.drawText(label, cx, baseline, numberPaint)
+            val r = size * 0.18f
+            val cx = w / 2 + size * 0.30f
+            val cy = h / 2 - size * 0.30f
+            badge.color = android.graphics.Color.WHITE
+            canvas.drawCircle(cx, cy, r, badge)
+            digit.color = fillColor
+            digit.textSize = r * 1.35f
+            canvas.drawText(label, cx, cy - (digit.ascent() + digit.descent()) / 2, digit)
         }
     }
 }

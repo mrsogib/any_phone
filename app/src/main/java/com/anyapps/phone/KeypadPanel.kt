@@ -34,7 +34,7 @@ import android.widget.ListView
 import android.widget.TextView
 
 /** Height of one key row, and of the number row above the keys (the owner wants them equal). */
-private const val KEY_ROW_DP = 54
+private const val KEY_ROW_DP = 62          // [OWNER] taller again now that the two letter lines share one line
 
 class KeypadPanel(private val act: Activity, private val actions: RowActions) : LinearLayout(act) {
 
@@ -367,26 +367,26 @@ class KeypadPanel(private val act: Activity, private val actions: RowActions) : 
         if (slots.size < 2) {
             val only = CallCircle(act, Pal.green, "")
             only.setOnClickListener { place(null) }
-            callRow.addView(only, LinearLayout.LayoutParams(act.dp(58), act.dp(58)))   // [OWNER] 70% was too small: 58 dp
+            callRow.addView(only, LinearLayout.LayoutParams(act.dp(66), act.dp(66)))   // [OWNER] one SIM: one big, centred call button
             return
         }
         val def = slots.firstOrNull { it.index == Prefs.defaultSlot } ?: slots[0]
         val notDef = slots.firstOrNull { it.handle != def.handle } ?: slots[1]
-        val gap = act.dp(34)               // [OWNER] more room between the three buttons (was 22 dp)
+        val gap = act.dp(22)               // [OWNER] even, generous space between the three buttons (44 dp between neighbours)
 
         val left = CallCircle(act, SimColors.forSlot(notDef.index), "${notDef.index + 1}")
         left.setOnClickListener { placeSuggested(notDef.handle) }
-        callRow.addView(left, LinearLayout.LayoutParams(act.dp(48), act.dp(48)).apply { leftMargin = gap; rightMargin = gap })
+        callRow.addView(left, LinearLayout.LayoutParams(act.dp(56), act.dp(56)).apply { leftMargin = gap; rightMargin = gap })
 
         val middle = CallCircle(act, SimColors.forSlot(def.index), "${def.index + 1}")
         middle.setOnClickListener { placeSuggested(def.handle) }
-        callRow.addView(middle, LinearLayout.LayoutParams(act.dp(60), act.dp(60)).apply { leftMargin = gap; rightMargin = gap })
+        callRow.addView(middle, LinearLayout.LayoutParams(act.dp(68), act.dp(68)).apply { leftMargin = gap; rightMargin = gap })
 
         // [OWNER] the exact-number button is quiet: a soft grey disc with a grey handset, so the two SIM buttons stand out
-        val exact = CallCircle(act, Pal.chip, "", Pal.dim, true)   // true: same handset size and place as the SIM buttons
+        val exact = CallCircle(act, Pal.chip, "", Pal.dim)   // same handset size and place as the SIM buttons, no badge
         exact.setOnClickListener { place(null) }
         exact.setOnLongClickListener { place(notDef.handle); true }
-        callRow.addView(exact, LinearLayout.LayoutParams(act.dp(48), act.dp(48)).apply { leftMargin = gap; rightMargin = gap })
+        callRow.addView(exact, LinearLayout.LayoutParams(act.dp(56), act.dp(56)).apply { leftMargin = gap; rightMargin = gap })
     }
 
     /** Calls the top match through [h], or what is typed when nothing matches. An empty box fills in the last number. */

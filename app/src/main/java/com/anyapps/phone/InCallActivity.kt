@@ -45,6 +45,7 @@ class InCallActivity : BaseActivity() {
     private lateinit var digitsTv: TextView
     private lateinit var keypadBox: LinearLayout
     private lateinit var ringRow: LinearLayout
+    private lateinit var lockHint: TextView        // shown under Answer / Decline while the phone is locked
     private lateinit var actionRow: LinearLayout
     private lateinit var postRow: LinearLayout
     private lateinit var btnMute: RoundBtn
@@ -160,7 +161,7 @@ class InCallActivity : BaseActivity() {
         digitsTv.gravity = Gravity.CENTER
         digitsTv.maxLines = 1
         keypadBox.addView(digitsTv, LinearLayout.LayoutParams(MP, WP))
-        keypadBox.addView(keyGrid(54) { _, k -> sendDigit(k) }, LinearLayout.LayoutParams(MP, WP))
+        keypadBox.addView(keyGrid(58) { _, k -> sendDigit(k) }, LinearLayout.LayoutParams(MP, WP))
         root.addView(keypadBox, LinearLayout.LayoutParams(MP, WP))
 
         // incoming: decline / answer
@@ -168,12 +169,15 @@ class InCallActivity : BaseActivity() {
         ringRow.orientation = LinearLayout.HORIZONTAL
         ringRow.gravity = Gravity.CENTER
         val decline = RoundBtn(this, Ic.PHONE, "Decline", Pal.red, 72, 135f)
-        decline.setOnClickListener { CallStore.primary()?.reject(false, null) }
+        armSwipe(decline) { CallStore.primary()?.reject(false, null) }
         val answer = RoundBtn(this, Ic.PHONE, "Answer", Pal.green, 72)
-        answer.setOnClickListener { CallStore.primary()?.answer(VideoProfile.STATE_AUDIO_ONLY) }
+        armSwipe(answer) { CallStore.primary()?.answer(VideoProfile.STATE_AUDIO_ONLY) }
         ringRow.addView(decline, LinearLayout.LayoutParams(WP, WP).apply { rightMargin = dp(56) })
         ringRow.addView(answer, LinearLayout.LayoutParams(WP, WP).apply { leftMargin = dp(56) })
         root.addView(ringRow, LinearLayout.LayoutParams(MP, WP))
+        lockHint = tv("Swipe a button up to answer or decline", 13f, Pal.dim)
+        lockHint.gravity = Gravity.CENTER
+        root.addView(lockHint, LinearLayout.LayoutParams(MP, WP).apply { topMargin = dp(14) })
 
         // live call: mute / speaker / keypad / note + end
         actionRow = LinearLayout(this)
@@ -290,6 +294,7 @@ class InCallActivity : BaseActivity() {
 
         val ringing = state == Call.STATE_RINGING
         ringRow.visibility = if (ringing) View.VISIBLE else View.GONE
+        lockHint.visibility = if (ringing && isLocked()) View.VISIBLE else View.GONE
         actionRow.visibility = if (ringing) View.GONE else View.VISIBLE
         postRow.visibility = View.GONE
         keypadBox.visibility = if (keypadOn && !ringing) View.VISIBLE else View.GONE
@@ -301,6 +306,41 @@ class InCallActivity : BaseActivity() {
         btnSpeaker.on = audio?.route == CallAudioState.ROUTE_SPEAKER
         btnKeypad.on = keypadOn
         updateProx(state, audio)
+    }
+
+    private fun isLocked(): Boolean =
+        (getSystemService(Context.KEYGUARD_SERVICE) as android.app.KeyguardManager).isKeyguardLocked
+
+    /**
+     * [OWNER] STRICT RULE: while the phone is LOCKED, Answer and Decline do nothing on a plain touch (a pocket or a wet screen must
+     * not answer a call). The button must be dragged UP by at least 110 dp and released; if it is let go earlier it slides back.
+     * When the phone is unlocked a normal tap works as before.
+     */
+    private fun armSwipe(btn: View, action: () -> Unit) {
+        var startY = 0f
+        var moved = false
+        btn.setOnTouchListener { v, e ->
+            when (e.actionMasked) {
+                android.view.MotionEvent.ACTION_DOWN -> { startY = e.rawY; moved = false; true }
+                android.view.MotionEvent.ACTION_MOVE -> {
+                    val dy = e.rawY - startY
+                    if (kotlin.math.abs(dy) > dp(8)) moved = true
+                    if (isLocked()) v.translationY = dy.coerceIn(-dp(160).toFloat(), 0f)
+                    true
+                }
+                android.view.MotionEvent.ACTION_UP -> {
+                    val up = startY - e.rawY
+                    if (isLocked()) {
+                        if (up > dp(110)) action() else v.animate().translationY(0f).setDuration(150).start()
+                    } else if (!moved) {
+                        action()
+                    }
+                    true
+                }
+                android.view.MotionEvent.ACTION_CANCEL -> { v.animate().translationY(0f).setDuration(150).start(); true }
+                else -> true
+            }
+        }
     }
 
     // [OWNER] STRICT RULE: the "Call ended" screen closes by itself 2 seconds after the call ends, whether or not the call was
@@ -322,6 +362,7 @@ class InCallActivity : BaseActivity() {
         numTv.text = if (person != null) e.number else ""
         statusTv.text = if (e.seconds > 0) "Call ended \u00B7 ${Fmt.duration(e.seconds)}" else "Call ended"
         ringRow.visibility = View.GONE
+        lockHint.visibility = View.GONE
         actionRow.visibility = View.GONE
         keypadBox.visibility = View.GONE
         postRow.visibility = View.VISIBLE

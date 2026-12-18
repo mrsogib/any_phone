@@ -309,11 +309,11 @@ A future developer must keep all of these. If one has to change, the owner must 
 **Dial pad**
 1. The number box never raises the phone keyboard, and always shows a blinking, visible cursor. (Do NOT make the box "not a text editor":
    that hides the cursor. It works by giving the keyboard no input connection and input type none.)
-2. A divider line sits above the number box. Keys are 54 dp tall, and the number row is exactly as tall as a key row. On a key, the
+2. A divider line sits above the number box. Keys are 62 dp tall, and the number row is exactly as tall as a key row. On a key, the
    English and the Bangla letters share one line, side by side, with a thin bar between.
-3. Call buttons: single SIM 58 dp; two SIMs 50 / 62 / 50 dp with wide gaps. The handset (taken from the app icon) and the SIM number
-   are one group, with a diagonal gap between them, centred together in the circle. The right "exact call" button is quiet (grey
-   disc, grey handset) and its handset has the same size and place as on the SIM buttons.
+3. Call buttons: single SIM 66 dp; two SIMs 56 / 68 / 56 dp with even, generous gaps. On every button the handset (taken from the app
+   icon) is in the exact centre at the same size; the SIM number is a small white badge on the upper-right of the circle. The right
+   "exact call" button is quiet (grey disc, grey handset, no badge).
 4. Back hides the dial pad KEYS but keeps the typed number AND the suggestion list on screen (over any tab). A second Back hides the
    list. The keypad button brings the pad back with the number intact. Switching tabs never clears them.
 5. Scrolling the suggestions up hides the keys. A tap on a suggestion puts its number in the box and brings the keys back.
@@ -322,6 +322,7 @@ A future developer must keep all of these. If one has to change, the owner must 
    always kept in the result.
 
 **Lists**
+7b. The bottom tab row is tall (12 dp above and 14 dp below the icon).
 7. Long-press on the round picture OR the right fifth of a row selects (contacts and Recent). Long-press on the name copies the
    name, on the number copies the number. Thumbnails are 54 dp.
 8. The letter bar follows the single rule in section 5 (bottom-anchored, up to one third of the screen height).
@@ -332,6 +333,7 @@ A future developer must keep all of these. If one has to change, the owner must 
     missed = arrow in down-left, 90-degree bend, arrow head on the second (upward) arm only, in red.
 
 **Call screen**
+10b. While the phone is LOCKED, Answer and Decline must be dragged up at least 110 dp (a touch does nothing). Unlocked: a tap works.
 11. The "Call ended" plate closes by itself 2 seconds after the call ends, answered or not.
 
 **Contacts and sources**
