@@ -12,6 +12,8 @@
 
     <!-- [COMMON] read, show and change contacts -->
     <uses-permission android:name="android.permission.READ_CONTACTS" />
+    <!-- Lets the app list the Google accounts on the phone, so a Google account with no contacts yet can be a copy/move target. Asked once, optional. -->
+    <uses-permission android:name="android.permission.GET_ACCOUNTS" />
     <uses-permission android:name="android.permission.WRITE_CONTACTS" />
     <!-- [COMMON] place calls, read and edit the call history, know which SIMs exist -->
     <uses-permission android:name="android.permission.CALL_PHONE" />
@@ -58,7 +60,7 @@
             android:name=".MainActivity"
             android:exported="true"
             android:launchMode="singleTask"
-            android:windowSoftInputMode="adjustResize">
+            android:windowSoftInputMode="stateHidden|adjustResize">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
@@ -129,6 +131,11 @@
         <activity
             android:name=".ContactDetailActivity"
             android:exported="false" />
+        <!-- Any Phone's own contact editor (replaces handing editing over to the phone's contacts app, which could crash). -->
+        <activity
+            android:name=".ContactEditActivity"
+            android:exported="false"
+            android:windowSoftInputMode="adjustResize" />
         <activity
             android:name=".RecentDetailActivity"
             android:exported="false" />

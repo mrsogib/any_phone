@@ -81,6 +81,12 @@ class MainActivity : BaseActivity(), RowActions {
     private var currentRows: List<CallRow> = emptyList()
     private var selMode = false
     private val selected = LinkedHashSet<Long>()
+    // [OWNER] select-several for CONTACTS (to copy / move them between sources): picked contact-entry ids
+    private var pMode = false
+    private val pSel = LinkedHashSet<Long>()
+    private lateinit var recentBtns: List<View>   // select-bar buttons for Recent entries
+    private lateinit var peopleBtns: List<View>   // select-bar buttons for contacts
+    private var subBarWanted = true               // whether the sub-tab bar should show (false with only one sub-tab on)
     private var pendingDial: String? = null
     private var tabSig = ""
 
@@ -160,6 +166,19 @@ class MainActivity : BaseActivity(), RowActions {
         applyPendingDial()
     }
 
+    /**
+     * [BUG FIXED] Coming back to the app with the dial pad open used to raise the phone's keyboard on top of the dial pad
+     * (the number box is an input field, and the system restores the keyboard for the focused input when the window gets
+     * focus again). The box no longer asks for a keyboard (see KeypadPanel), and this hides any keyboard that is up anyway.
+     */
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        if (hasFocus && ::keypad.isInitialized && keypad.isOpen()) {
+            val imm = getSystemService(Context.INPUT_METHOD_SERVICE) as InputMethodManager
+            imm.hideSoftInputFromWindow(window.decorView.windowToken, 0)
+        }
+    }
+
     override fun onPause() {
         super.onPause()
         contentResolver.unregisterContentObserver(observer)
@@ -179,7 +198,7 @@ class MainActivity : BaseActivity(), RowActions {
                 keypad.close()
                 updateFab()
             }
-            selMode -> exitSel()
+            selMode || pMode -> exitSel()
             searchBar.visibility == View.VISIBLE -> toggleSearch()
             else -> super.onBackPressed()
         }
@@ -265,12 +284,20 @@ class MainActivity : BaseActivity(), RowActions {
         selBar.setBackgroundColor(Pal.sel)
         selBar.setPadding(dp(8), dp(8), dp(8), dp(8))
         selBar.visibility = View.GONE
-        selBar.addView(textBtn("Cancel", Pal.dim) { exitSel() })
-        selCount = tv("", 16f, Pal.text, true)
+        selBar.addView(selBtn("Cancel", Pal.dim) { exitSel() })
+        selCount = tv("", 15f, Pal.text, true)
         selCount.gravity = Gravity.CENTER
         selBar.addView(selCount, LinearLayout.LayoutParams(0, WP, 1f))
-        selBar.addView(textBtn("All", Pal.accent) { selectAll() })
-        selBar.addView(textBtn("Delete", Pal.red) { deleteSelected() })
+        // Recent entries: All, Delete.  Contacts: All, Copy, Move, Delete.  (Only one of the two groups shows at a time.)
+        val rAll = selBtn("All", Pal.accent) { selectAll() }
+        val rDel = selBtn("Delete", Pal.red) { deleteSelected() }
+        val pAll = selBtn("All", Pal.accent) { selectAllPeople() }
+        val pCopy = selBtn("Copy", Pal.accent) { transferSelected(false) }
+        val pMove = selBtn("Move", Pal.accent) { transferSelected(true) }
+        val pDel = selBtn("Delete", Pal.red) { deletePeopleSelected() }
+        for (v in listOf(rAll, rDel, pAll, pCopy, pMove, pDel)) selBar.addView(v)
+        recentBtns = listOf(rAll, rDel)
+        peopleBtns = listOf(pAll, pCopy, pMove, pDel)
         col.addView(selBar, LinearLayout.LayoutParams(MP, WP))
 
         // search box (hidden until the search icon is pressed)
@@ -442,7 +469,10 @@ class MainActivity : BaseActivity(), RowActions {
             subBar.addView(cell, LinearLayout.LayoutParams(0, dp(46), 1f))
         }
         // one single sub-tab left: no need to show a bar with one icon
-        subBar.visibility = if (enabled.size <= 1) View.GONE else View.VISIBLE
+        // [BUG FIXED] updateFab() used to switch the bar back on every time the dial pad closed, ignoring this rule. It now
+        // asks [subBarWanted], so with one sub-tab on there is never a sub-tab bar.
+        subBarWanted = enabled.size > 1
+        subBar.visibility = if (subBarWanted) View.VISIBLE else View.GONE
     }
 
     private fun showPage() {
@@ -481,11 +511,11 @@ class MainActivity : BaseActivity(), RowActions {
 
     private fun updateFab() {
         if (keypad.isOpen() || !recentPage.list.isShown) stickyDay.visibility = View.GONE
-        fab.visibility = if (keypad.isOpen() || selMode) View.GONE else View.VISIBLE
+        fab.visibility = if (keypad.isOpen() || selMode || pMode) View.GONE else View.VISIBLE
         // [OWNER] the dialpad replaces the bottom tab bar while it is open
         val bars = if (keypad.isOpen()) View.GONE else View.VISIBLE
         searchIcon.visibility = bars     // [OWNER] no search while the dial pad is open (the pad has its own matches)
-        subBar.visibility = bars
+        subBar.visibility = if (keypad.isOpen() || !subBarWanted) View.GONE else View.VISIBLE
         bottomLine.visibility = bars
         navBar.visibility = bars
     }
@@ -613,9 +643,70 @@ class MainActivity : BaseActivity(), RowActions {
     override fun isSelected(r: CallRow): Boolean = selected.contains(r.ids.first())
 
     private fun updateSelBar() {
-        selCount.text = "${selected.size} selected"
-        selBar.visibility = if (selMode) View.VISIBLE else View.GONE
-        header.visibility = if (selMode) View.GONE else View.VISIBLE
+        val on = selMode || pMode
+        selCount.text = "${if (pMode) pSel.size else selected.size} selected"
+        selBar.visibility = if (on) View.VISIBLE else View.GONE
+        header.visibility = if (on) View.GONE else View.VISIBLE
+        for (v in recentBtns) v.visibility = if (selMode) View.VISIBLE else View.GONE
+        for (v in peopleBtns) v.visibility = if (pMode) View.VISIBLE else View.GONE
+    }
+
+    /** A small text button for the select bar (small so that four fit next to the count on a narrow phone). */
+    private fun selBtn(text: String, color: Int, onClick: () -> Unit): TextView {
+        val t = tv(text, 14f, color, true)
+        t.setPadding(dp(8), dp(8), dp(8), dp(8))
+        t.setOnClickListener { onClick() }
+        return t
+    }
+
+    // ---- contacts: select several, then Copy / Move / Delete ----
+    override fun selectingPeople(): Boolean = pMode
+    override fun isPersonSelected(p: Person): Boolean = pSel.contains(p.rawId)
+
+    override fun personTap(p: Person) {
+        if (!pMode) { personMenu(p); return }
+        if (!pSel.remove(p.rawId)) pSel.add(p.rawId)
+        if (pSel.isEmpty()) exitSel() else {
+            updateSelBar()
+            refreshPeople()
+        }
+    }
+
+    override fun personSelect(p: Person) {
+        if (pMode) return
+        pMode = true
+        pSel.add(p.rawId)
+        updateSelBar()
+        updateFab()
+        refreshPeople()
+    }
+
+    private fun refreshPeople() {
+        personAdapter.notifyDataSetChanged()
+        favAdapter.notifyDataSetChanged()
+    }
+
+    private fun pickedPeople(): List<Person> = ContactsRepo.all.filter { it.rawId in pSel }
+
+    private fun selectAllPeople() {
+        val items = if (contactSub == ContactTab.FAVOURITES) favAdapter.items else personAdapter.items
+        for (i in items) (i as? Person)?.let { pSel.add(it.rawId) }
+        updateSelBar()
+        refreshPeople()
+    }
+
+    private fun transferSelected(move: Boolean) {
+        ContactActions.transfer(this, pickedPeople(), move) {
+            exitSel()
+            loadData()
+        }
+    }
+
+    private fun deletePeopleSelected() {
+        ContactActions.delete(this, pickedPeople()) {
+            exitSel()
+            loadData()
+        }
     }
 
     private fun enterSel(r: CallRow) {
@@ -627,12 +718,15 @@ class MainActivity : BaseActivity(), RowActions {
     }
 
     private fun exitSel() {
-        if (!selMode) return
+        if (!selMode && !pMode) return
         selMode = false
+        pMode = false
         selected.clear()
+        pSel.clear()
         updateSelBar()
         updateFab()
         recentAdapter.notifyDataSetChanged()
+        refreshPeople()
     }
 
     private fun toggleSel(r: CallRow) {
@@ -745,24 +839,17 @@ class MainActivity : BaseActivity(), RowActions {
         AlertDialog.Builder(this).setTitle(p.name).setItems(items) { _, i -> done(p.numbers[i].value) }.show()
     }
 
-    /** Stage 1 hands editing to the phone's own contact editor; Stage 2 brings AnyPhone's own safe editor. */
+    /** [OWNER] Edit and Add use Any Phone's own editor (ContactEditActivity), which cannot fail for lack of another app. */
     private fun editContact(p: Person) {
-        try {
-            startActivity(Intent(Intent.ACTION_EDIT, ContentUris.withAppendedId(ContactsContract.Contacts.CONTENT_URI, p.contactId)))
-        } catch (e: Exception) {
-            toast("No contact editor found")
+        if (ContactsRepo.isMessenger(p.account)) {
+            toast("${p.source} contacts are managed by that app. Copy this contact to Phone to edit it.")
+            return
         }
+        startActivity(Intent(this, ContactEditActivity::class.java).putExtra("rawId", p.rawId))
     }
 
     private fun insertContact(number: String) {
-        try {
-            val i = Intent(Intent.ACTION_INSERT_OR_EDIT)
-            i.type = ContactsContract.Contacts.CONTENT_ITEM_TYPE
-            i.putExtra(ContactsContract.Intents.Insert.PHONE, number)
-            startActivity(i)
-        } catch (e: Exception) {
-            toast("No contacts app found")
-        }
+        startActivity(Intent(this, ContactEditActivity::class.java).putExtra("number", number))
     }
 
     // ================================================================================================

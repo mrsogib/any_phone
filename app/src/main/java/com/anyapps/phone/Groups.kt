@@ -13,10 +13,18 @@ import org.json.JSONObject
  * backup cannot change them.
  */
 object Groups {
-    private fun load(): JSONObject = try {
-        JSONObject(Prefs.groupsRaw)
-    } catch (e: Exception) {
-        JSONObject()
+    // PERFORMANCE: every contact row asks which groups it is in while it is drawn. Parsing the saved text again for each row
+    // made scrolling heavy, so the parsed result is kept until the saved text changes.
+    private var cachedRaw: String? = null
+    private var cachedObj = JSONObject()
+
+    private fun load(): JSONObject {
+        val raw = Prefs.groupsRaw
+        if (raw != cachedRaw) {
+            cachedObj = try { JSONObject(raw) } catch (e: Exception) { JSONObject() }
+            cachedRaw = raw
+        }
+        return cachedObj
     }
 
     private fun save(o: JSONObject) {

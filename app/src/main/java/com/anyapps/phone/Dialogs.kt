@@ -154,7 +154,6 @@ object Dialogs {
             .show()
     }
 
-    /** [OWNER] Note for one call, matched by number and call time. Saving an empty text removes the note. */
     /**
      * Asks for the phone number of a SIM that is new in the phone, when it could not be read automatically. The dialog
      * appears once per SIM; saving stores the number, "Not now" leaves it unknown (the app then shows "Removed SIM"
@@ -205,6 +204,7 @@ object Dialogs {
         AlertDialog.Builder(act).setTitle("Notes").setView(scroll).setPositiveButton("Close", null).show()
     }
 
+    /** [OWNER] Note for one call, matched by number and call time. Saving an empty text removes the note. */
     fun note(act: Activity, number: String, whenMs: Long) {
         val input = EditText(act)
         input.setText(CallNotes.find(number, whenMs))

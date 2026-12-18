@@ -13,7 +13,7 @@ import android.widget.EditText
 import android.widget.LinearLayout
 import android.widget.ScrollView
 
-class GroupsActivity : Activity() {
+class GroupsActivity : BaseActivity() {
     private lateinit var listBox: LinearLayout
 
     override fun onCreate(savedInstanceState: Bundle?) {

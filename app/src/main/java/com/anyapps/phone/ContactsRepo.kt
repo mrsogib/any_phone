@@ -92,6 +92,12 @@ object ContactsRepo {
         "com.android.local", "com.whatsapp", "org.telegram.messenger", "com.imo.android.imoim", "com.viber.voip"
     )
 
+    fun isSimAccount(type: String): Boolean = isSim(type)
+    fun isPhoneAccount(type: String): Boolean = isPhone(type)
+
+    /** Messaging apps own their contact entries (they re-sync them), so Any Phone neither edits nor writes into them. */
+    fun isMessenger(type: String): Boolean = sourceLabel(type) in setOf("WhatsApp", "Telegram", "imo", "Viber", "Signal", "Facebook")
+
     private fun isSim(type: String): Boolean {
         val l = type.lowercase()
         return simPattern.containsMatchIn(l) || l.contains("sim account") || l.contains("usim")
@@ -116,10 +122,7 @@ object ContactsRepo {
      * shown as the phone gives it, because guessing the slot would be wrong.
      */
     fun tagFor(type: String, name: String): String {
-        if (isSim(type)) {
-            val slot = Regex("\\d+").find(name)?.value?.toIntOrNull()
-            return if (slot != null && slot in 1..2) "SIM $slot" else name.ifBlank { "SIM" }
-        }
+        if (isSim(type)) return Sims.simTag(name).text      // resolves "SIM1", "USIM5" ...: see Sims.simTag
         if (isPhone(type)) return "Phone"
         val label = sourceLabel(type)
         return if (label == "Google") "Gmail" else label
@@ -129,10 +132,48 @@ object ContactsRepo {
     private fun dialogLabel(type: String, name: String): String {
         val tag = tagFor(type, name)
         return when {
-            isSim(type) -> if (tag.startsWith("SIM ")) tag else "SIM card $tag"
+            isSim(type) -> if (tag.startsWith("SIM ")) tag else "SIM card: $tag" + (if (name.isNotBlank()) " ($name)" else "")
             tag == "Gmail" && name.isNotBlank() -> "Gmail ($name)"
             else -> tag
         }
+    }
+
+    /** The "Source" line of the contact page: the place in words, e.g. "Gmail (me@gmail.com)", "SIM 1", "Phone". */
+    fun sourceLine(p: Person): String = dialogLabel(p.account, p.accountName)
+
+    class Acct(val type: String, val name: String)
+
+    /**
+     * [OWNER] Every contact account the phone knows, whether or not it holds contacts yet. Three views are put together:
+     * the accounts of the contacts already read, the accounts the contacts database lists for sync, and (when the
+     * "accounts" permission is granted) the Google accounts signed in on the phone. The third one is why a Google account
+     * that has no contacts on this phone still appears in the source list. Before it, such an account was invisible.
+     */
+    fun accounts(ctx: Context): List<Acct> {
+        val out = LinkedHashMap<String, Acct>()
+        fun add(t: String?, n: String?) {
+            val type = t.orEmpty()
+            val name = n.orEmpty()
+            out.putIfAbsent("$type|$name", Acct(type, name))
+        }
+        for (p in all) add(p.account, p.accountName)
+        try {
+            ctx.contentResolver.query(
+                android.provider.ContactsContract.Settings.CONTENT_URI,
+                arrayOf(android.provider.ContactsContract.Settings.ACCOUNT_TYPE, android.provider.ContactsContract.Settings.ACCOUNT_NAME),
+                null, null, null
+            )?.use { c -> while (c.moveToNext()) add(c.getString(0), c.getString(1)) }
+        } catch (e: Exception) {
+            // no access: the other views still apply
+        }
+        try {
+            if (ctx.checkSelfPermission(android.Manifest.permission.GET_ACCOUNTS) == android.content.pm.PackageManager.PERMISSION_GRANTED) {
+                for (a in android.accounts.AccountManager.get(ctx).getAccountsByType("com.google")) add(a.type, a.name)
+            }
+        } catch (e: Exception) {
+            // the account list is unavailable: Google accounts that hold contacts are still listed
+        }
+        return out.values.toList()
     }
 
     fun sources(): List<Source> {
@@ -140,6 +181,13 @@ object ContactsRepo {
         for ((key, list) in all.groupBy { sourceKey(it.account, it.accountName) }) {
             val p = list.first()
             out[key] = Source(key, dialogLabel(p.account, p.accountName), list.size)
+        }
+        // accounts without contacts yet (shown as 0), e.g. a Google account whose contacts are not on this phone
+        for (a in accounts(App.instance)) {
+            if (a.type.isBlank() && a.name.isBlank()) continue
+            val key = sourceKey(a.type, a.name)
+            if (key in out || (a.name.isBlank() && (key.endsWith("|")))) continue
+            out[key] = Source(key, dialogLabel(a.type, a.name), 0)
         }
         for (t in syncedAccountTypes() + COMMON_SOURCES) {
             val key = sourceKey(t, "")

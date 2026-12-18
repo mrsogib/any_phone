@@ -1,16 +1,16 @@
 // File: RecentDetail.kt
-// WHAT: The call history screen of a Recent entry: every call with that contact (all its numbers), newest first, in one
-//       list with no day headings, plus the actions: Add to contacts / Edit contact, See notes, Edit notes.
+// WHAT: The call history screen of a Recent entry: every call with that contact (all its numbers), newest first, grouped
+//       under day headings (Today, Yesterday, a date) like the Recent list, plus the actions: Add to contacts / Edit contact,
+//       See notes, Edit notes.
 // WHY:  Owner request: the history shows the total call history, not one day and not only the consecutive calls.
+//       [OWNER] second round: group the list date-wise, as Recent does. The heading text comes from Fmt.day, the same
+//       function Recent uses, so both screens always agree on what "Today" means.
 // USES: Activity, CallLog, ContactsContract, SimpleDateFormat
 package com.anyapps.phone
 
-import android.app.Activity
-import android.content.ContentUris
 import android.content.Intent
 import android.os.Bundle
 import android.provider.CallLog
-import android.provider.ContactsContract
 import android.view.Gravity
 import android.view.View
 import android.widget.ImageView
@@ -24,10 +24,11 @@ object RecentStore {
     var row: CallRow? = null
 }
 
-class RecentDetailActivity : Activity() {
+class RecentDetailActivity : BaseActivity() {
     private class Item(val number: String, val type: Int, val date: Long, val duration: Long, val sim: String)
 
-    private val stamp = SimpleDateFormat("EEE d MMM yyyy  \u00B7  h:mm a", Locale.getDefault())
+    // Only the time: the day is in the heading above. Locale and the 12/24-hour habit of the phone come from the system.
+    private val stamp = SimpleDateFormat("h:mm a", Locale.getDefault())
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -101,15 +102,15 @@ class RecentDetailActivity : Activity() {
         }
         if (person != null) {
             action("Edit contact") {
-                startActivity(Intent(Intent.ACTION_EDIT).setData(ContentUris.withAppendedId(ContactsContract.Contacts.CONTENT_URI, person.contactId)))
+                if (ContactsRepo.isMessenger(person.account)) {
+                    toast("${person.source} contacts are managed by that app. Copy this contact to Phone to edit it.")
+                } else {
+                    startActivity(Intent(this, ContactEditActivity::class.java).putExtra("rawId", person.rawId))
+                }
             }
         } else if (r.number.isNotBlank()) {
             action("Add to contacts") {
-                startActivity(
-                    Intent(ContactsContract.Intents.Insert.ACTION)
-                        .setType(ContactsContract.RawContacts.CONTENT_TYPE)
-                        .putExtra(ContactsContract.Intents.Insert.PHONE, r.number)
-                )
+                startActivity(Intent(this, ContactEditActivity::class.java).putExtra("number", r.number))
             }
         }
         action("See notes") { Dialogs.seeNotes(this, r.number) }
@@ -122,7 +123,15 @@ class RecentDetailActivity : Activity() {
         val body = LinearLayout(this)
         body.orientation = LinearLayout.VERTICAL
         body.setPadding(dp(16), 0, dp(16), dp(16))
+        var lastDay = ""
         for (it in items) {
+            val day = Fmt.day(it.date)
+            if (day != lastDay) {                       // a new day starts: put its heading first
+                lastDay = day
+                val h = tv(day, 13f, Pal.dim, true)
+                h.setPadding(0, dp(16), 0, dp(2))
+                body.addView(h, LinearLayout.LayoutParams(MP, WP))
+            }
             val line = LinearLayout(this)
             line.orientation = LinearLayout.HORIZONTAL
             line.gravity = Gravity.CENTER_VERTICAL

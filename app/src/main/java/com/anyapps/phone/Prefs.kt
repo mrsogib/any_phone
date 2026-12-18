@@ -159,6 +159,8 @@ object Prefs {
 
     // ---- misc -------------------------------------------------------------------------------------
     var setupSkipped by BoolP("setup_skipped", false)
+    /** True once the owner was asked about the "accounts" permission (so the question is asked only once). */
+    var askedAccounts by BoolP("asked_accounts", false)
     /** JSON: remembers which SIM was which slot / number, so removed SIMs can still be named in history. */
     var simRegistry by StrP("sim_registry", "{}")
     /** JSON: call notes. See CallNotes.kt. */

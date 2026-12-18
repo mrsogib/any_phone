@@ -16,7 +16,7 @@ import android.widget.EditText
 import android.widget.LinearLayout
 import android.widget.ListView
 
-class BlockedActivity : Activity() {
+class BlockedActivity : BaseActivity() {
     private val shown = ArrayList<String>()
     private lateinit var adapter: ArrayAdapter<String>
 

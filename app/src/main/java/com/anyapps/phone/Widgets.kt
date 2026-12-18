@@ -168,6 +168,25 @@ object Avatars {
     private val cache = LruCache<Long, Bitmap>(120)
     private val missing = HashSet<Long>()
 
+    /** A full-size photo for the contact page (not cached: it is shown once, and full-size pictures are heavy). */
+    fun big(contactId: Long, done: (Bitmap?) -> Unit) {
+        Bg.run {
+            var bmp: Bitmap? = null
+            try {
+                val uri = ContentUris.withAppendedId(ContactsContract.Contacts.CONTENT_URI, contactId)
+                ContactsContract.Contacts.openContactPhotoInputStream(App.instance.contentResolver, uri, true)?.use {
+                    val o = BitmapFactory.Options()
+                    o.inSampleSize = 1
+                    bmp = BitmapFactory.decodeStream(it, null, o)
+                }
+            } catch (e: Exception) {
+                bmp = null
+            }
+            val b = bmp
+            Bg.main { done(b) }
+        }
+    }
+
     fun get(contactId: Long, done: (Bitmap?) -> Unit) {
         val hit = cache.get(contactId)
         if (hit != null) { done(hit); return }
@@ -217,14 +236,15 @@ class AvatarView(ctx: Context, private val sizeDp: Int = 44) : View(ctx) {
         textPaint.typeface = Typeface.DEFAULT_BOLD
     }
 
-    fun bind(name: String, contactId: Long) {
+    /** [big] asks for the full-size photo (contact page); lists use the small cached one. */
+    fun bind(name: String, contactId: Long, big: Boolean = false) {
         initials = initialsOf(name)
         bgc = colorFor(name)
         bmp = null
         key = contactId
         invalidate()
         if (contactId > 0) {
-            Avatars.get(contactId) { b ->
+            (if (big) Avatars::big else Avatars::get)(contactId) { b ->
                 if (key == contactId && b != null) {
                     bmp = b
                     invalidate()
@@ -273,6 +293,11 @@ interface RowActions {
     fun copy(text: String, what: String)
     fun selecting(): Boolean
     fun isSelected(r: CallRow): Boolean
+    /** [OWNER] select-several for CONTACTS (copy / move between sources). */
+    fun selectingPeople(): Boolean
+    fun isPersonSelected(p: Person): Boolean
+    fun personTap(p: Person)          // while selecting: ticks / unticks; otherwise opens the options sheet
+    fun personSelect(p: Person)       // long-press on the round picture: starts select-several
 }
 
 /**
@@ -297,7 +322,7 @@ abstract class SwipeRow(ctx: Context) : FrameLayout(ctx) {
             return true
         }
         override fun onLongPress(e: MotionEvent) {
-            onLong(e.y)
+            onLong(e.x, e.y)
         }
     })
 
@@ -320,7 +345,8 @@ abstract class SwipeRow(ctx: Context) : FrameLayout(ctx) {
     }
 
     abstract fun onTap()
-    abstract fun onLong(y: Float)
+    /** Long-press at [x], [y] measured inside the row's body. */
+    abstract fun onLong(x: Float, y: Float)
     abstract fun onSwipe()
     /** Rows can refuse swipes (for example while "select several" mode is active). */
     open fun swipeAllowed(): Boolean = true
@@ -421,15 +447,26 @@ class PersonRow(ctx: Context, private val act: RowActions) : SwipeRow(ctx) {
         // DECISION: group names go on the number line (Recent rows have no group or favourite marks).
         val groupNames = Groups.namesFor(p.contactId)
         if (groupNames.isNotEmpty()) num.text = num.text.toString() + "  \u00B7  " + groupNames.joinToString(", ")
-        body.setBackgroundColor(Pal.bg)
+        // select-several for contacts: a ticked row shows the tick on its picture and the selected colour
+        val sel = act.isPersonSelected(p)
+        av.checked = sel
+        body.setBackgroundColor(if (sel) Pal.sel else Pal.bg)
     }
 
-    override fun onTap() { person?.let { act.personMenu(it) } }
+    override fun onTap() { person?.let { act.personTap(it) } }
 
-    override fun onLong(y: Float) {
+    /**
+     * DECISION: long-press on the ROUND PICTURE starts select-several (to copy / move contacts between sources); long-press
+     * on the name or the number keeps copying them, as before. While selecting, a long-press does nothing more.
+     */
+    override fun onLong(x: Float, y: Float) {
         val p = person ?: return
+        if (act.selectingPeople()) return
+        if (x < av.right) { act.personSelect(p); return }
         if (y < col.top + name.bottom) act.copy(p.name, "Name") else act.copy(p.primaryNumber, "Number")
     }
+
+    override fun swipeAllowed(): Boolean = !act.selectingPeople()
 
     override fun onSwipe() {
         val n = person?.primaryNumber.orEmpty()
@@ -504,7 +541,7 @@ class RecentRow(ctx: Context, private val act: RowActions) : SwipeRow(ctx) {
 
     override fun onTap() { row?.let { act.recentTap(it) } }
 
-    override fun onLong(y: Float) { row?.let { act.recentLong(it) } }
+    override fun onLong(x: Float, y: Float) { row?.let { act.recentLong(it) } }
 
     override fun onSwipe() {
         val n = row?.number.orEmpty()
@@ -645,14 +682,14 @@ class LetterBar(ctx: Context, private val onPick: (Char) -> Unit) : LinearLayout
 class CallCircle(ctx: Context, private val fillColor: Int, private val label: String) : View(ctx) {
     private val fill = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG)
     private val numberPaint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG)
-    private val handset = ctx.getDrawable(R.drawable.ic_call)?.mutate()
+    // The handset of the app icon (see Icons.kt). Its outline is already nudged so it LOOKS centred in a circle.
+    private val handset = IconDrawable(Ic.PHONE, android.graphics.Color.WHITE)
 
     init {
         isClickable = true
         numberPaint.color = android.graphics.Color.WHITE
         numberPaint.typeface = android.graphics.Typeface.DEFAULT_BOLD
         numberPaint.textAlign = android.graphics.Paint.Align.CENTER
-        handset?.setTint(android.graphics.Color.WHITE)
     }
 
     override fun drawableStateChanged() {
@@ -667,14 +704,16 @@ class CallCircle(ctx: Context, private val fillColor: Int, private val label: St
         fill.color = fillColor
         fill.alpha = if (isPressed) 190 else 255
         canvas.drawCircle(w / 2, h / 2, size / 2, fill)
-        val side = size * 0.66f                      // the inner square: big, so the handset is easy to see
+        // DECISION (owner): the buttons are 70% of their former size, and the handset sits dead centre of the circle. The
+        // SIM number is a small figure in the empty top-right corner of the handset, so it never pushes the handset off-centre.
+        val side = size * 0.52f
         val left = (w - side) / 2
         val top = (h - side) / 2
-        handset?.setBounds(left.toInt(), top.toInt(), (left + side).toInt(), (top + side).toInt())
-        handset?.draw(canvas)
+        handset.setBounds(left.toInt(), top.toInt(), (left + side).toInt(), (top + side).toInt())
+        handset.draw(canvas)
         if (label.isNotEmpty()) {
-            numberPaint.textSize = side * 0.5f
-            canvas.drawText(label, left + side * 0.88f, top + numberPaint.textSize * 0.8f, numberPaint)
+            numberPaint.textSize = size * 0.26f
+            canvas.drawText(label, w / 2 + size * 0.27f, h / 2 - size * 0.12f, numberPaint)
         }
     }
 }

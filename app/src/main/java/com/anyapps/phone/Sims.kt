@@ -28,7 +28,7 @@ import org.json.JSONObject
 object Sims {
 
     /** A SIM that is in the phone right now. */
-    class Slot(val handle: PhoneAccountHandle, val index: Int, val carrier: String, val number: String, val tint: Int = 0) {
+    class Slot(val handle: PhoneAccountHandle, val index: Int, val carrier: String, val number: String, val tint: Int = 0, val subId: Int = -1) {
         val label: String get() = "SIM ${index + 1}"
         val key: String get() = keyOf(handle)
     }
@@ -54,7 +54,7 @@ object Sims {
         handles.forEachIndexed { i, h ->
             val sub = matchSub(ctx, h, subs)
             if (sub != null) {
-                out.add(Slot(h, sub.simSlotIndex.coerceAtLeast(0), sub.carrierName?.toString().orEmpty(), numberOf(sm, sub), sub.iconTint))
+                out.add(Slot(h, sub.simSlotIndex.coerceAtLeast(0), sub.carrierName?.toString().orEmpty(), numberOf(ctx, sm, sub), sub.iconTint, sub.subscriptionId))
             } else if (subs.isEmpty() && h.componentName.packageName == "com.android.phone") {
                 // The phone would not tell us about subscriptions: fall back to list order.
                 out.add(Slot(h, i, "", ""))
@@ -94,18 +94,39 @@ object Sims {
         return null
     }
 
-    private fun numberOf(sm: SubscriptionManager?, sub: SubscriptionInfo): String {
-        return try {
-            if (Build.VERSION.SDK_INT >= 33) {
-                sm?.getPhoneNumber(sub.subscriptionId).orEmpty()
-            } else {
-                @Suppress("DEPRECATION")
-                val n = sub.number
-                n.orEmpty()
-            }
+    /**
+     * WHAT: asks the phone for this SIM's own phone number, trying every way Android offers, one after the other.
+     * WHY:  [OWNER] "can the app collect SIM numbers automatically, or does it depend on the user?" It tries by itself first:
+     *       1. Android 13+: SubscriptionManager.getPhoneNumber (needs READ_PHONE_NUMBERS, which Setup asks for)
+     *       2. the number stored on the subscription record (older phones)
+     *       3. TelephonyManager.getLine1Number for that exact SIM
+     *       [ANDROID-LIMIT] A SIM only knows its own number if the mobile operator wrote it onto the card; many operators
+     *       do not, so all three can come back empty. Only then does the app ask the owner (once per SIM, see Dialogs).
+     */
+    private fun numberOf(ctx: Context, sm: SubscriptionManager?, sub: SubscriptionInfo): String {
+        var found = ""
+        try {
+            if (Build.VERSION.SDK_INT >= 33) found = sm?.getPhoneNumber(sub.subscriptionId).orEmpty()
         } catch (e: Exception) {
-            ""
+            // permission missing or not supported: try the next way
         }
+        if (found.isBlank()) {
+            try {
+                @Suppress("DEPRECATION")
+                found = sub.number.orEmpty()
+            } catch (e: Exception) {
+                // try the next way
+            }
+        }
+        if (found.isBlank() && Build.VERSION.SDK_INT >= 24) {      // createForSubscriptionId needs Android 7
+            try {
+                @Suppress("DEPRECATION")
+                found = ctx.getSystemService(TelephonyManager::class.java)?.createForSubscriptionId(sub.subscriptionId)?.line1Number.orEmpty()
+            } catch (e: Exception) {
+                // try nothing more: the owner will be asked
+            }
+        }
+        return found.trim()
     }
 
     /**
@@ -138,6 +159,7 @@ object Sims {
         for (s in act) {
             val o = reg.optJSONObject(s.key) ?: JSONObject()
             o.put("slot", s.index + 1)
+            if (s.subId >= 0) o.put("sub", s.subId)          // the subscription number: contacts of a SIM name it too ("USIM5")
             if (s.number.isNotBlank()) o.put("auto", s.number)
             if (!o.has("user")) o.put("user", "")
             reg.put(s.key, o)
@@ -184,6 +206,64 @@ object Sims {
 
     fun markAsked(keys: List<String>) {
         Prefs.simAsked = (Prefs.simAsked.split(",").filter { it.isNotBlank() } + keys).distinct().joinToString(",")
+    }
+
+    // ---- contacts that live on a SIM card -----------------------------------------------------
+    // [OWNER] A SIM contact's account is named by the phone: "SIM1", "SIM2", or something odd like "USIM5". The number in the
+    // name is not always the slot: on many phones it is the SUBSCRIPTION number, and a SIM that has been taken out (or swapped)
+    // leaves contacts behind under its old number. Showing "USIM 5" meant nothing to the owner, so the tag is worked out here.
+
+    /** What a SIM contact account is, resolved. [slot] is 1 or 2 when the SIM is in the phone; 0 when it is not. */
+    class SimTag(val slot: Int, val text: String)
+
+    private var tagStamp = 0L
+    private var tagActive: List<Slot> = emptyList()
+
+    /** The SIMs in the phone, remembered for a few seconds, because a long contact list asks for many tags at once. */
+    private fun activeCached(): List<Slot> {
+        val now = System.currentTimeMillis()
+        if (now - tagStamp > 5000) {
+            tagActive = try { active(App.instance) } catch (e: Exception) { emptyList() }
+            tagStamp = now
+        }
+        return tagActive
+    }
+
+    /**
+     * DECISION [OWNER]: a SIM contact account is always shown as plain "SIM 1" or "SIM 2", whatever odd name the phone or the
+     * SIM brand gave it ("USIM5" was the owner's new SIM 2). In this order:
+     *   1. the number in the name is the subscription number of a SIM in the phone -> that SIM's slot
+     *   2. the name is plainly "SIM1" / "SIM2" ("USIM2"...) -> that slot
+     *   3. any other name: the odd names are paired, highest number first, with the slots (newest SIM first), no clear name claimed (so one odd name
+     *      and one free slot gives that slot); if nothing is free, the first odd name is SIM 1 and the next SIM 2.
+     * Why: the owner asked for exactly this ("if the brand messed up something, just name them like normal SIM 1 / SIM 2").
+     */
+    fun simTag(accountName: String): SimTag {
+        val slot = slotFor(accountName)
+        return SimTag(if (slot in activeCached().map { it.index + 1 }) slot else 0, "SIM $slot")
+    }
+
+    private fun numberIn(name: String): Int? = Regex("\\d+").find(name)?.value?.toIntOrNull()
+
+    /** The clear cases only (steps 1 and 2); 0 when the name needs pairing. */
+    private fun clearSlot(name: String, act: List<Slot>): Int {
+        val n = numberIn(name) ?: return 0
+        act.firstOrNull { it.subId == n }?.let { return it.index + 1 }
+        if (n in 1..2 && Regex("(?i)^u?sim\\s*\\d$").matches(name.trim())) return n
+        return 0
+    }
+
+    private fun slotFor(name: String): Int {
+        val act = activeCached()
+        val clear = clearSlot(name, act)
+        if (clear != 0) return clear
+        // step 3: pair the odd names with the free slots
+        val names = ContactsRepo.all.filter { ContactsRepo.isSimAccount(it.account) }.map { it.accountName }.distinct()
+        val odd = names.filter { clearSlot(it, act) == 0 }.sortedByDescending { numberIn(it) ?: -1 }
+        val claimed = names.map { clearSlot(it, act) }.filter { it != 0 }.toSet()
+        val free = (act.sortedByDescending { it.subId }.map { it.index + 1 } + listOf(1, 2)).distinct().filter { it !in claimed }
+        val i = odd.indexOf(name).coerceAtLeast(0)
+        return free.getOrNull(i) ?: if (i == 0) 1 else 2
     }
 
     /** A frozen view used while building a long list, so SIMs are looked up once, not once per row. */

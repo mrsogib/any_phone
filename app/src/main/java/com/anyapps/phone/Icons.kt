@@ -18,6 +18,76 @@ import android.graphics.PixelFormat
 import android.graphics.RectF
 import android.graphics.drawable.Drawable
 
+/**
+ * WHAT: the handset shape of the app icon (res/drawable/ic_launcher_foreground.xml uses the same outline).
+ * WHY:  [OWNER] "whenever a phone icon is needed, take it from the app icon, resize and rotate it". So the call buttons,
+ *       the answer / decline / end buttons and the post-call buttons all draw THIS one outline (a filled shape on a
+ *       24 x 24 grid) instead of a hand-made line drawing. Rotating it 135 degrees gives the hung-up handset.
+ * HOW:  the outline is stored as SVG path text and turned into an Android Path once ([parseSvgPath]). The path text is
+ *       the standard Material "call" glyph, so it renders crisply at any size (it is drawn as a shape, not a bitmap).
+ */
+private const val HANDSET_PATH =
+    "M6.62,10.79c1.44,2.83 3.76,5.14 6.59,6.59l2.2,-2.2c0.27,-0.27 0.67,-0.36 1.02,-0.24 1.12,0.37 2.33,0.57 3.57,0.57 " +
+        "0.55,0 1,0.45 1,1V20c0,0.55 -0.45,1 -1,1 -9.39,0 -17,-7.61 -17,-17 0,-0.55 0.45,-1 1,-1h3.5c0.55,0 1,0.45 1,1 " +
+        "0,1.25 0.2,2.45 0.57,3.57 0.11,0.35 0.03,0.74 -0.25,1.02l-2.2,2.2z"
+
+/**
+ * A very small SVG-path reader: understands M m L l H h V v C c Z z, which is all the handset outline uses.
+ * Numbers after a command repeat that command (as SVG allows), e.g. "c a,b c,d e,f g,h i,j k,l" is two curves.
+ */
+private fun parseSvgPath(d: String): Path {
+    val path = Path()
+    val tokens = Regex("[MmLlHhVvCcZz]|-?\\d*\\.?\\d+").findAll(d).map { it.value }.toList()
+    var i = 0
+    var cmd = ' '
+    var cx = 0f
+    var cy = 0f          // current point
+    var sx = 0f
+    var sy = 0f          // start of the current sub-path (where Z returns to)
+    fun num(): Float = tokens[i++].toFloat()
+    while (i < tokens.size) {
+        val t = tokens[i]
+        if (t[0].isLetter()) {
+            cmd = t[0]
+            i++
+            if (cmd == 'Z' || cmd == 'z') {
+                path.close()
+                cx = sx
+                cy = sy
+                continue
+            }
+        }
+        when (cmd) {
+            'M', 'm' -> {
+                val x = num(); val y = num()
+                if (cmd == 'm') { cx += x; cy += y } else { cx = x; cy = y }
+                path.moveTo(cx, cy)
+                sx = cx; sy = cy
+                cmd = if (cmd == 'm') 'l' else 'L'       // extra pairs after a move are line-to's
+            }
+            'L', 'l' -> {
+                val x = num(); val y = num()
+                if (cmd == 'l') { cx += x; cy += y } else { cx = x; cy = y }
+                path.lineTo(cx, cy)
+            }
+            'H', 'h' -> { val x = num(); cx = if (cmd == 'h') cx + x else x; path.lineTo(cx, cy) }
+            'V', 'v' -> { val y = num(); cy = if (cmd == 'v') cy + y else y; path.lineTo(cx, cy) }
+            'C', 'c' -> {
+                val rel = cmd == 'c'
+                val x1 = num() + (if (rel) cx else 0f); val y1 = num() + (if (rel) cy else 0f)
+                val x2 = num() + (if (rel) cx else 0f); val y2 = num() + (if (rel) cy else 0f)
+                val x = num() + (if (rel) cx else 0f); val y = num() + (if (rel) cy else 0f)
+                path.cubicTo(x1, y1, x2, y2, x, y)
+                cx = x; cy = y
+            }
+            else -> i++                                   // unknown token: skip it instead of looping forever
+        }
+    }
+    return path
+}
+
+private val HANDSET: Path by lazy { parseSvgPath(HANDSET_PATH) }
+
 enum class Ic {
     ALL, DIALED, CONNECTED, RECEIVED, MISSED, REJECTED,
     PERSON, GROUP, STAR, SEARCH, FILTER, GEAR,
@@ -57,35 +127,23 @@ class IconDrawable(
         fun line(x1: Float, y1: Float, x2: Float, y2: Float) = c.drawLine(x1, y1, x2, y2, p)
         fun fill() { p.style = Paint.Style.FILL }
         fun stroke() { p.style = Paint.Style.STROKE }
-        // The handset used by the call-type icons: a curved body from the top-left down to the bottom-right.
-        fun handset() {
-            val w = p.strokeWidth
-            p.strokeWidth = 3f
-            val path = Path()
-            path.moveTo(4f, 7f); path.cubicTo(4f, 15f, 9f, 20f, 17f, 20f)
-            c.drawPath(path, p)
-            p.strokeWidth = w
-        }
-
         when (kind) {
-            // DECISION (owner icons, copied from the owner's reference): the three call-type icons are a handset with a
-            // small arrow. The arrow points out for a call I made and in for a call I received. A missed call is a
-            // hung-up handset (a flat arch) with an arrow above it.
+            // DECISION (owner, second round): the call-type icons are ARROWS ONLY, with no handset. Dialed points up-right
+            // (away from me), received points down-left (towards me). A missed call is the same down-left arrow with a small
+            // cross, and the row paints it red, so it is told apart from a received call even in the sub-tab bar.
             Ic.DIALED -> {
-                handset()
-                line(14f, 10f, 20f, 4f); line(14f, 4f, 20f, 4f); line(20f, 4f, 20f, 10f)
+                p.strokeWidth = 2.2f
+                line(6f, 18f, 18f, 6f); line(9f, 6f, 18f, 6f); line(18f, 6f, 18f, 15f)
             }
             Ic.RECEIVED -> {
-                handset()
-                line(20f, 4f, 14f, 10f); line(14f, 5f, 14f, 10f); line(14f, 10f, 19f, 10f)
+                p.strokeWidth = 2.2f
+                line(18f, 6f, 6f, 18f); line(6f, 9f, 6f, 18f); line(6f, 18f, 15f, 18f)
             }
             Ic.MISSED -> {
-                p.strokeWidth = 3f
-                val arch = Path()
-                arch.moveTo(3.5f, 19f); arch.cubicTo(6f, 13.5f, 18f, 13.5f, 20.5f, 19f)
-                c.drawPath(arch, p)
-                p.strokeWidth = 2f
-                line(16f, 10f, 8f, 3.5f); line(8f, 3.5f, 8f, 8.5f); line(8f, 3.5f, 13f, 3.5f)
+                p.strokeWidth = 2.2f
+                line(13f, 11f, 5f, 19f); line(5f, 13f, 5f, 19f); line(5f, 19f, 11f, 19f)
+                p.strokeWidth = 1.8f
+                line(14.5f, 4.5f, 19.5f, 9.5f); line(19.5f, 4.5f, 14.5f, 9.5f)
             }
             Ic.REJECTED -> {        // "blocked" circle with a bar: a call I declined
                 c.drawCircle(12f, 12f, 8f, p); line(6.5f, 6.5f, 17.5f, 17.5f)
@@ -138,11 +196,14 @@ class IconDrawable(
                     )
                 }
             }
-            Ic.PHONE -> {           // a curved handset body
-                p.strokeWidth = 3.4f
-                val path = Path()
-                path.moveTo(5f, 6f); path.cubicTo(5f, 14f, 10f, 19f, 18f, 19f)
-                c.drawPath(path, p)
+            // DECISION: the handset of the app icon, filled. The outline's weight sits towards the bottom-left, so it is
+            // nudged up and to the right a little (optical centring): in a round button it then looks centred, not just
+            // measured centred. (The shift happens before any rotation, so the hung-up handset is centred the same way.)
+            Ic.PHONE -> {
+                fill()
+                c.translate(1.3f, -1.3f)
+                c.drawPath(HANDSET, p)
+                stroke()
             }
             Ic.MIC -> {
                 c.drawRoundRect(9f, 3f, 15f, 13f, 3f, 3f, p)

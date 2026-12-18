@@ -37,7 +37,12 @@ class KeypadPanel(private val act: Activity, private val actions: RowActions) : 
     var digits: String = ""
         private set
 
-    private val display = android.widget.EditText(act)
+    // [BUG FIXED] The number box must never raise the phone's keyboard (the dial pad is the keyboard). Saying "I am not a
+    // text editor" stops Android connecting a keyboard to it at all, also when the app is brought back from another app.
+    // Cursor, selection and the Paste button keep working: they do not need a keyboard.
+    private val display = object : android.widget.EditText(act) {
+        override fun onCheckIsTextEditor(): Boolean = false
+    }
     private var guard = false            // true while the code itself changes the text, so the text watcher ignores it
     private val EXACT_COLOR = 0xFF455A64.toInt()   // the exact-call button: a colour no SIM uses
     private val addBtn = act.textBtn("Add to contacts", Pal.accent) { addToContacts() }
@@ -206,16 +211,9 @@ class KeypadPanel(private val act: Activity, private val actions: RowActions) : 
         }
     }
 
-    /** [OWNER] create a contact, or add the number to an existing contact - the phone's contact screen offers both. */
+    /** [OWNER] "Add to contacts" opens Any Phone's own editor with the typed number filled in (the system editor could crash). */
     private fun addToContacts() {
-        try {
-            val i = Intent(Intent.ACTION_INSERT_OR_EDIT)
-            i.type = ContactsContract.Contacts.CONTENT_ITEM_TYPE
-            i.putExtra(ContactsContract.Intents.Insert.PHONE, digits)
-            act.startActivity(i)
-        } catch (e: Exception) {
-            act.toast("No contacts app found")
-        }
+        act.startActivity(Intent(act, ContactEditActivity::class.java).putExtra("number", digits))
     }
 
     private fun refresh() = render(digits.length)
@@ -276,7 +274,7 @@ class KeypadPanel(private val act: Activity, private val actions: RowActions) : 
         if (slots.size < 2) {
             val only = CallCircle(act, Pal.green, "")
             only.setOnClickListener { place(null) }
-            callRow.addView(only, LinearLayout.LayoutParams(act.dp(68), act.dp(68)))
+            callRow.addView(only, LinearLayout.LayoutParams(act.dp(48), act.dp(48)))   // [OWNER] 70% of the former 68
             return
         }
         val def = slots.firstOrNull { it.index == Prefs.defaultSlot } ?: slots[0]
@@ -285,16 +283,16 @@ class KeypadPanel(private val act: Activity, private val actions: RowActions) : 
 
         val left = CallCircle(act, SimColors.forSlot(notDef.index), "${notDef.index + 1}")
         left.setOnClickListener { placeSuggested(notDef.handle) }
-        callRow.addView(left, LinearLayout.LayoutParams(act.dp(56), act.dp(56)).apply { leftMargin = gap; rightMargin = gap })
+        callRow.addView(left, LinearLayout.LayoutParams(act.dp(39), act.dp(39)).apply { leftMargin = gap; rightMargin = gap })   // 70% of 56
 
         val middle = CallCircle(act, SimColors.forSlot(def.index), "${def.index + 1}")
         middle.setOnClickListener { placeSuggested(def.handle) }
-        callRow.addView(middle, LinearLayout.LayoutParams(act.dp(72), act.dp(72)).apply { leftMargin = gap; rightMargin = gap })
+        callRow.addView(middle, LinearLayout.LayoutParams(act.dp(50), act.dp(50)).apply { leftMargin = gap; rightMargin = gap })
 
         val exact = CallCircle(act, EXACT_COLOR, "")
         exact.setOnClickListener { place(null) }
         exact.setOnLongClickListener { place(notDef.handle); true }
-        callRow.addView(exact, LinearLayout.LayoutParams(act.dp(56), act.dp(56)).apply { leftMargin = gap; rightMargin = gap })
+        callRow.addView(exact, LinearLayout.LayoutParams(act.dp(39), act.dp(39)).apply { leftMargin = gap; rightMargin = gap })
     }
 
     /** Calls the top match through [h], or what is typed when nothing matches. An empty box fills in the last number. */

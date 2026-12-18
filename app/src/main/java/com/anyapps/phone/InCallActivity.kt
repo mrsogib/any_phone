@@ -103,6 +103,7 @@ class InCallActivity : BaseActivity() {
     }
 
     override fun onDestroy() {
+        h.removeCallbacks(closeJob)
         CallStore.unlisten(listener)
         releaseProx()
         super.onDestroy()
@@ -255,6 +256,8 @@ class InCallActivity : BaseActivity() {
             }
             return
         }
+        h.removeCallbacks(closeJob)        // a live call is on screen: cancel any pending auto-close of the previous call
+        closeScheduled = false
         val number = CallStore.numberOf(call)
         val person = ContactsRepo.personFor(number)
         avatar.bind(person?.name ?: number, person?.contactId ?: 0L)
@@ -300,8 +303,19 @@ class InCallActivity : BaseActivity() {
         updateProx(state, audio)
     }
 
+    // [OWNER] A call nobody took (no answer, declined, busy, cancelled) has nothing to show: the "Call ended" screen closes
+    // by itself after 2 seconds. A call that was answered keeps its screen, with its duration and the buttons.
+    private var closeScheduled = false
+    private val closeJob = Runnable {
+        if (CallStore.primary() == null) finish()          // a new call may have started meanwhile: then stay
+    }
+
     private fun renderEnded(e: CallStore.Ended) {
         releaseProx()
+        if (e.seconds <= 0 && !closeScheduled) {
+            closeScheduled = true
+            h.postDelayed(closeJob, 2000)
+        }
         val person = ContactsRepo.personFor(e.number)
         avatar.bind(person?.name ?: e.number, person?.contactId ?: 0L)
         nameTv.text = e.name
@@ -337,15 +351,9 @@ class InCallActivity : BaseActivity() {
         Dialogs.note(this, number, start)
     }
 
+    /** Opens Any Phone's own editor with this number filled in. */
     private fun addContact(number: String) {
-        try {
-            val i = Intent(Intent.ACTION_INSERT_OR_EDIT)
-            i.type = ContactsContract.Contacts.CONTENT_ITEM_TYPE
-            i.putExtra(ContactsContract.Intents.Insert.PHONE, number)
-            startActivity(i)
-        } catch (e: Exception) {
-            toast("No contacts app found")
-        }
+        startActivity(Intent(this, ContactEditActivity::class.java).putExtra("number", number))
     }
 
     // ================================================================================================

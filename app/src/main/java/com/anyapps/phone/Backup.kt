@@ -91,7 +91,7 @@ object Backup {
             val sims = Sims.snapshot(ctx)
             ctx.contentResolver.query(
                 CallLog.Calls.CONTENT_URI,
-                arrayOf(CallLog.Calls.NUMBER, CallLog.Calls.TYPE, CallLog.Calls.DATE, CallLog.Calls.DURATION, CallLog.Calls.CACHED_NAME,
+                arrayOf(CallLog.Calls.NUMBER, CallLog.Calls.TYPE, CallLog.Calls.DATE, CallLog.Calls.DURATION,
                     CallLog.Calls.PHONE_ACCOUNT_ID, CallLog.Calls.PHONE_ACCOUNT_COMPONENT_NAME),
                 null, null, "${CallLog.Calls.DATE} ASC"
             )?.use { c ->
@@ -102,9 +102,8 @@ object Backup {
                             .put("when", stamp(ms))
                             .put("kind", kindName(c.getInt(1)))
                             .put("number", c.getString(0) ?: "")
-                            .put("name", c.getString(4) ?: "")
                             .put("duration", c.getLong(3))
-                            .put("sim", sims.numberFor(c.getString(5) ?: "", c.getString(6) ?: ""))
+                            .put("sim", sims.numberFor(c.getString(4) ?: "", c.getString(5) ?: ""))   // [OWNER] no name is saved: names come from the current contacts
                             .put("date", ms)
                             .put("type", c.getInt(1))
                     )
@@ -254,7 +253,7 @@ object Backup {
             v.put(CallLog.Calls.TYPE, o.optInt("type"))
             v.put(CallLog.Calls.DATE, whenMs)
             v.put(CallLog.Calls.DURATION, o.optLong("duration"))
-            o.optString("name").takeIf { it.isNotBlank() }?.let { v.put(CallLog.Calls.CACHED_NAME, it) }
+            // [OWNER] a "name" in an older backup file is ignored on purpose: the name shown is always the current contact's.
             v.put(CallLog.Calls.NEW, 0)
             try {
                 ctx.contentResolver.insert(CallLog.Calls.CONTENT_URI, v)

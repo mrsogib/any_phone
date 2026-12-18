@@ -86,8 +86,8 @@ While the dial pad is open, the bottom tab bar and the header search icon are hi
   **Rule:** with two or more sub-tabs switched on, the sub-tab bar shows and the heading is the selected sub-tab's name. With
   only one on, there is no sub-tab bar and the heading is "Recent". The same rule applies to Contacts.
 - **Bottom bar:** icons only, no words. Row text is thin, not bold.
-- **Call-type icons** (a handset with a small arrow): arrow out for dialed, arrow in for received, a hung-up handset with an
-  arrow above it for missed.
+- **Call-type icons** (arrows only, no handset): arrow up-right for dialed, arrow down-left for received, the same arrow with a
+  small cross, in red, for missed.
 - **SIM badge** on the right of each row: a small card with its corner cut off, in that SIM's colour, with the slot number
   (1 or 2). A SIM that is no longer in the phone shows its **full number** instead.
 - **Day heading** when the date changes. While the list is scrolled, a thin line under the title names the day of the entry
@@ -95,8 +95,8 @@ While the dial pad is open, the bottom tab bar and the header search icon are hi
 - **Lot:** consecutive calls form one row only when the SIM, the direction, the other number and the day all match.
   A call through a different SIM never joins a lot. A private number never forms a lot.
 - **Call history screen** (tap a row): **every** call with that contact, across all its numbers and SIMs, newest first, in one
-  list. No day headings, and not only the consecutive calls. Each line has the call-type icon, date and time, duration and
-  SIM. The page also shows the favourite mark and groups of the contact.
+  list, **grouped under day headings** (Today, Yesterday, a date) like Recent. Each line has the call-type icon, the time,
+  duration and SIM. The page also shows the favourite mark and groups of the contact.
 - **Actions** (menu and history screen): Add to contacts or Edit contact, See notes, Edit notes (and Copy number in the menu).
   No Call and no Block there; blocking is in Settings.
 - Favourite and group tags are **not** shown on Recent rows, only on the detail pages.
@@ -114,6 +114,9 @@ folder never loses a note.
 
 - **Tag on the right of each row only:** the SIM badge for SIM 1 and SIM 2, and a text tag for Phone, Gmail, WhatsApp,
   Telegram, imo, Viber, ... Nothing extra is shown next to the name.
+- **SIM contact tags:** a SIM account is always shown as plain **SIM 1** or **SIM 2**, whatever odd name the SIM brand gave it
+  (for example "USIM5"). Order: the number is a subscription number of a SIM in the phone -> that slot; a plain "SIM1"/"SIM2"
+  -> that slot; any other name is paired with a slot no clear name claimed.
 - **Favourites** show a **★** after the name. **Groups** show their names after the number on the row.
 - **Groups** live only inside Any Phone (not in Android's contact groups) and are managed in **Settings → Groups**: create,
   rename, delete, and choose members from a checklist. The Groups sub-tab lists them with their member counts.
@@ -123,7 +126,19 @@ folder never loses a note.
 - **Letter bar:** only letters that have contacts, English first and Bangla after, in a tight column (12 dp per letter) that
   starts a quarter of the way down, or uses the full height in a small window. No scroll bar on Contacts.
 - **Unnamed contacts** are not shown. **Avatar:** first-name initial only.
-- **Detail screen:** the source, the favourite mark and groups, each number (tap to call), and a ⋮ menu: Edit, Share, Favourite.
+- **Info page**, top to bottom: photo, name (★ if favourite, groups under it), **category - number** lines (tap to call),
+  **Source**, then only what the contact has: email, work, birthday, address, its note, and the **call notes**. The ⋮ menu:
+  Edit, Share, Favourite, Copy to..., Move to..., Delete.
+- **Contact editor** (Any Phone's own, no other app needed): photo, first and last name, several numbers each with a type
+  (Mobile / Home / Work / Other / custom), emails, company and job title, addresses, birthday (`1990-05-23`), note. **No
+  source choice**: a new contact is saved on the phone. A SIM contact shows only name and number (a SIM holds nothing else).
+  Contacts of messaging apps (WhatsApp...) cannot be edited; copy them to Phone first.
+- **Select several contacts:** long-press the round picture of a row. The bar offers All, **Copy**, **Move**, Delete. Copy and
+  Move ask for the place: Phone, each Gmail account, each SIM in the phone. A move deletes the original only after its copy
+  was saved. Copying to a SIM keeps name and the first number only. Long-press on the name or number still copies it.
+- **Google accounts in the source list:** the list also shows accounts that hold no contacts yet. To see Google accounts on the
+  phone the app asks once for the optional "accounts" permission (GET_ACCOUNTS); without it only accounts that already hold
+  contacts appear.
 
 ---
 
@@ -131,6 +146,9 @@ folder never loses a note.
 
 - While a SIM is inserted its calls show the SIM badge (1 or 2); when it is not inserted, they show its **full number**.
 - The app remembers each SIM's own number (read from the phone, or typed). The call history backup stores it with every call.
+- **Can the app find SIM numbers itself?** It tries three ways (Android 13+ number API, the SIM record, the line number of
+  that SIM). Many operators never write the number on the card, so it can come back empty: only then does the app ask.
+  Call history shows a removed SIM's full number, or the contact name when the number is in a current source.
 - **New or swapped SIM:** the app tries to read the number by itself first. Only when the phone does not reveal it does a
   dialog ask for it, once per SIM ("New SIM detected"). Numbers can also be typed any time in Settings → SIM numbers.
 - **Default SIM** (Settings → Calling) decides which SIM the middle dial pad button and list calls use. The "SIM for calls"
@@ -170,7 +188,7 @@ recording. Recording calls may need the other person's consent in your country.
 Settings → **Backup and restore**, four separate actions:
 - **Back up contacts** → `contacts.vcf`: name, numbers with their type, and the source, for **every** source.
 - **Back up call history** → `calls.json` (version 2). Each call has: `when` (a readable time), `kind` (dialed, received,
-  missed, rejected), `number`, `name`, `duration` (seconds), `sim` (the owner's own number for the SIM that carried the
+  missed, rejected), `number` (no name: names come from the current contacts), `duration` (seconds), `sim` (the owner's own number for the SIM that carried the
   call), and `date` / `type` (exact time in milliseconds and the Android type, used by restore).
 - **`when` format `yyyyMMddiHHmmss`:** date, then **i** = weekday 1 to 7 with Monday = 1, then time. Example:
   `202612152195800` is Tuesday 15 December 2026, 19:58:00.
@@ -187,7 +205,8 @@ own folder, and the message says where.
 |---|---|
 | CALL_PHONE | Placing calls |
 | READ_CALL_LOG / WRITE_CALL_LOG | Recent list, the most recent number, history backup and restore |
-| READ_CONTACTS / WRITE_CONTACTS | Contacts, detail screen, backup and restore |
+| READ_CONTACTS / WRITE_CONTACTS | Contacts, editor, copy / move, detail screen, backup and restore |
+| GET_ACCOUNTS (optional) | Listing the Google accounts on the phone as places to copy contacts to |
 | READ_PHONE_STATE, READ_PHONE_NUMBERS (Android 13+) | Finding SIMs and their numbers and colours |
 | RECORD_AUDIO | Call recording (microphone source) |
 | FOREGROUND_SERVICE, FOREGROUND_SERVICE_MICROPHONE | Recording in the background |
@@ -223,7 +242,10 @@ slider needs Android 10. The code was checked by reading and by the GitHub build
 | `CallNotifier.kt` / `CallPlacer.kt` | Call notifications; placing calls |
 | `CallLogRepo.kt` | Reads call history, builds lots, day headings and blocked marks |
 | `ContactsRepo.kt` | Contacts, per-account sources and tags, search cache |
-| `ContactDetail.kt` / `RecentDetail.kt` | Contact detail screen; the full call history screen |
+| `ContactDetail.kt` / `RecentDetail.kt` | Contact info page; the full call history screen (grouped by day) |
+| `ContactEdit.kt` | The contact editor |
+| `ContactStore.kt` | Reads every detail of a contact; saves, copies, moves, deletes (one batch each) |
+| `ContactActions.kt` | The Copy to / Move to / Delete dialogs shared by the list and the info page |
 | `Groups.kt` / `GroupsActivity.kt` | Groups kept inside the app, and the Settings screen that manages them |
 | `CallNotes.kt` / `NoteFiles.kt` | Notes store, and the one-file-per-contact notes folder |
 | `Blocklist.kt` / `BlockedActivity.kt` | Block rules, number matching, the list screen |
@@ -253,13 +275,26 @@ To list every line with a tag: `sh tools/list-tags.sh owner`
 
 ## 15. Decided, not built yet
 
-- **Contact editor:** Any Phone's own editor with all fields (first and last name, several numbers with types, email, address,
-  job title, birthday, notes, photo). Saving offers a menu of every possible location (Phone, SIM, Google, ...).
-- **Richer contact and call-history screens**, inspired by the owner's reference screenshots, built one element at a time
-  after the owner confirms each.
+- **Richer call-history screens**, inspired by the owner's reference screenshots, built one element at a time after the owner
+  confirms each.
 
 ## 16. Open
 
-- What the SIM account names mean on this phone (for example "USIM5"), so SIM contacts can be tagged SIM 1 or SIM 2.
-- After-call screen: a manifest setting that could remove it was changed; it needs a real-phone test.
+- After-call screen: it closes by itself 2 seconds after a call nobody took; after an answered call it stays (duration and
+  buttons). Needs a real-phone test.
 - Not tested on a phone: expect small runtime issues on first use.
+
+## 17. Changes of this round (version number unchanged: 0.2.0-stage1)
+
+- Own contact editor (the system editor crashed), no source option; copy / move / delete for selected contacts.
+- Contact info page redesigned; call history grouped by day.
+- SIM contacts tagged properly ("USIM5" is no longer shown); automatic SIM number detection widened.
+- Call history backup no longer stores a name; names always come from the current contacts.
+- Google accounts listed as sources.
+- Icons: the handset of the app icon everywhere; call-type icons are arrows only.
+- Dial pad call buttons are 70% of their size and centred; the number box never raises the phone keyboard.
+- Sub-tab bar stays hidden when only one sub-tab is on (the dial pad closing used to bring it back).
+- Answered-less calls: the "Call ended" screen closes after 2 seconds.
+- Groups are parsed once instead of once per row (smoother scrolling).
+- Where the weekday comes from: the phone's own calendar and language (`Calendar` / `SimpleDateFormat`); the app does not
+  calculate dates itself. Only the backup file name turns the calendar's Sunday = 1 into Monday = 1.

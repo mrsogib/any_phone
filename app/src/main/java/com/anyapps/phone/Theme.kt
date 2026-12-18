@@ -61,6 +61,12 @@ abstract class BaseActivity : Activity() {
         styleBars()
     }
 
+    /** Every screen forwards permission answers to ContactActions (the Google-accounts question can be asked from any of them). */
+    override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        ContactActions.onPermissionResult(requestCode)
+    }
+
     override fun onResume() {
         super.onResume()
         Pal.refresh(this)
